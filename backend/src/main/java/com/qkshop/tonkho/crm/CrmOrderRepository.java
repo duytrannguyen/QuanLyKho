@@ -129,12 +129,43 @@ public interface CrmOrderRepository extends JpaRepository<SalesOrder, Long> {
                OR (:range = '3_TO_6_MONTHS' AND s.warrantyExpiry < :threeMonthsAgo AND s.warrantyExpiry >= :sixMonthsAgo)
                OR (:range = 'OVER_6_MONTHS' AND s.warrantyExpiry < :sixMonthsAgo)
           )
+          AND (
+               :repairFilter = '' OR :repairFilter = 'ALL'
+               OR (:repairFilter = 'HAS_REPAIR' AND EXISTS (
+                   SELECT 1 FROM com.qkshop.tonkho.repair.RepairOrder r
+                   WHERE (r.status IS NULL OR UPPER(r.status) <> 'CANCELLED')
+                     AND (
+                         (s.serialKeys IS NOT NULL AND TRIM(s.serialKeys) <> '' AND r.deviceSerial IS NOT NULL AND LOWER(TRIM(r.deviceSerial)) = LOWER(TRIM(s.serialKeys)))
+                         OR (s.transactionId IS NOT NULL AND TRIM(s.transactionId) <> '' AND r.sourceOrderCode IS NOT NULL AND LOWER(TRIM(r.sourceOrderCode)) = LOWER(TRIM(s.transactionId)))
+                         OR (s.matchedCycleId IS NOT NULL AND TRIM(s.matchedCycleId) <> '' AND r.sourceOrderCode IS NOT NULL AND LOWER(TRIM(r.sourceOrderCode)) = LOWER(TRIM(s.matchedCycleId)))
+                     )
+               ))
+               OR (:repairFilter = 'IN_REPAIR_NOW' AND EXISTS (
+                   SELECT 1 FROM com.qkshop.tonkho.repair.RepairOrder r
+                   WHERE UPPER(COALESCE(r.status, 'RECEIVED')) IN ('RECEIVED', 'IN_REPAIR')
+                     AND (
+                         (s.serialKeys IS NOT NULL AND TRIM(s.serialKeys) <> '' AND r.deviceSerial IS NOT NULL AND LOWER(TRIM(r.deviceSerial)) = LOWER(TRIM(s.serialKeys)))
+                         OR (s.transactionId IS NOT NULL AND TRIM(s.transactionId) <> '' AND r.sourceOrderCode IS NOT NULL AND LOWER(TRIM(r.sourceOrderCode)) = LOWER(TRIM(s.transactionId)))
+                         OR (s.matchedCycleId IS NOT NULL AND TRIM(s.matchedCycleId) <> '' AND r.sourceOrderCode IS NOT NULL AND LOWER(TRIM(r.sourceOrderCode)) = LOWER(TRIM(s.matchedCycleId)))
+                     )
+               ))
+               OR (:repairFilter = 'NO_REPAIR' AND NOT EXISTS (
+                   SELECT 1 FROM com.qkshop.tonkho.repair.RepairOrder r
+                   WHERE (r.status IS NULL OR UPPER(r.status) <> 'CANCELLED')
+                     AND (
+                         (s.serialKeys IS NOT NULL AND TRIM(s.serialKeys) <> '' AND r.deviceSerial IS NOT NULL AND LOWER(TRIM(r.deviceSerial)) = LOWER(TRIM(s.serialKeys)))
+                         OR (s.transactionId IS NOT NULL AND TRIM(s.transactionId) <> '' AND r.sourceOrderCode IS NOT NULL AND LOWER(TRIM(r.sourceOrderCode)) = LOWER(TRIM(s.transactionId)))
+                         OR (s.matchedCycleId IS NOT NULL AND TRIM(s.matchedCycleId) <> '' AND r.sourceOrderCode IS NOT NULL AND LOWER(TRIM(r.sourceOrderCode)) = LOWER(TRIM(s.matchedCycleId)))
+                     )
+               ))
+          )
         ORDER BY s.warrantyExpiry DESC, s.id DESC
         """)
     Page<SalesOrder> findExpiredWarrantyOrders(
             @Param("kw") String kw,
             @Param("brand") String brand,
             @Param("range") String range,
+            @Param("repairFilter") String repairFilter,
             @Param("thirtyDaysAgo") java.time.LocalDate thirtyDaysAgo,
             @Param("threeMonthsAgo") java.time.LocalDate threeMonthsAgo,
             @Param("sixMonthsAgo") java.time.LocalDate sixMonthsAgo,
@@ -164,12 +195,43 @@ public interface CrmOrderRepository extends JpaRepository<SalesOrder, Long> {
                OR (:range = '3_TO_6_MONTHS' AND s.warrantyExpiry < :threeMonthsAgo AND s.warrantyExpiry >= :sixMonthsAgo)
                OR (:range = 'OVER_6_MONTHS' AND s.warrantyExpiry < :sixMonthsAgo)
           )
+          AND (
+               :repairFilter = '' OR :repairFilter = 'ALL'
+               OR (:repairFilter = 'HAS_REPAIR' AND EXISTS (
+                   SELECT 1 FROM com.qkshop.tonkho.repair.RepairOrder r
+                   WHERE (r.status IS NULL OR UPPER(r.status) <> 'CANCELLED')
+                     AND (
+                         (s.serialKeys IS NOT NULL AND TRIM(s.serialKeys) <> '' AND r.deviceSerial IS NOT NULL AND LOWER(TRIM(r.deviceSerial)) = LOWER(TRIM(s.serialKeys)))
+                         OR (s.transactionId IS NOT NULL AND TRIM(s.transactionId) <> '' AND r.sourceOrderCode IS NOT NULL AND LOWER(TRIM(r.sourceOrderCode)) = LOWER(TRIM(s.transactionId)))
+                         OR (s.matchedCycleId IS NOT NULL AND TRIM(s.matchedCycleId) <> '' AND r.sourceOrderCode IS NOT NULL AND LOWER(TRIM(r.sourceOrderCode)) = LOWER(TRIM(s.matchedCycleId)))
+                     )
+               ))
+               OR (:repairFilter = 'IN_REPAIR_NOW' AND EXISTS (
+                   SELECT 1 FROM com.qkshop.tonkho.repair.RepairOrder r
+                   WHERE UPPER(COALESCE(r.status, 'RECEIVED')) IN ('RECEIVED', 'IN_REPAIR')
+                     AND (
+                         (s.serialKeys IS NOT NULL AND TRIM(s.serialKeys) <> '' AND r.deviceSerial IS NOT NULL AND LOWER(TRIM(r.deviceSerial)) = LOWER(TRIM(s.serialKeys)))
+                         OR (s.transactionId IS NOT NULL AND TRIM(s.transactionId) <> '' AND r.sourceOrderCode IS NOT NULL AND LOWER(TRIM(r.sourceOrderCode)) = LOWER(TRIM(s.transactionId)))
+                         OR (s.matchedCycleId IS NOT NULL AND TRIM(s.matchedCycleId) <> '' AND r.sourceOrderCode IS NOT NULL AND LOWER(TRIM(r.sourceOrderCode)) = LOWER(TRIM(s.matchedCycleId)))
+                     )
+               ))
+               OR (:repairFilter = 'NO_REPAIR' AND NOT EXISTS (
+                   SELECT 1 FROM com.qkshop.tonkho.repair.RepairOrder r
+                   WHERE (r.status IS NULL OR UPPER(r.status) <> 'CANCELLED')
+                     AND (
+                         (s.serialKeys IS NOT NULL AND TRIM(s.serialKeys) <> '' AND r.deviceSerial IS NOT NULL AND LOWER(TRIM(r.deviceSerial)) = LOWER(TRIM(s.serialKeys)))
+                         OR (s.transactionId IS NOT NULL AND TRIM(s.transactionId) <> '' AND r.sourceOrderCode IS NOT NULL AND LOWER(TRIM(r.sourceOrderCode)) = LOWER(TRIM(s.transactionId)))
+                         OR (s.matchedCycleId IS NOT NULL AND TRIM(s.matchedCycleId) <> '' AND r.sourceOrderCode IS NOT NULL AND LOWER(TRIM(r.sourceOrderCode)) = LOWER(TRIM(s.matchedCycleId)))
+                     )
+               ))
+          )
         ORDER BY s.warrantyExpiry DESC, s.id DESC
         """)
     List<SalesOrder> findAllExpiredWarrantyOrders(
             @Param("kw") String kw,
             @Param("brand") String brand,
             @Param("range") String range,
+            @Param("repairFilter") String repairFilter,
             @Param("thirtyDaysAgo") java.time.LocalDate thirtyDaysAgo,
             @Param("threeMonthsAgo") java.time.LocalDate threeMonthsAgo,
             @Param("sixMonthsAgo") java.time.LocalDate sixMonthsAgo);
@@ -232,6 +294,29 @@ public interface CrmOrderRepository extends JpaRepository<SalesOrder, Long> {
             AND LOWER(s.orderStatus) NOT LIKE '%cancel%'))
         """)
     long countExpiredOver3Months(@Param("threeMonthsAgo") java.time.LocalDate threeMonthsAgo);
+
+    @Query("""
+        SELECT COUNT(s) FROM SalesOrder s
+        WHERE (s.orderCategory = 'MACHINE' OR s.orderCategory IS NULL)
+          AND s.warrantyExpiry IS NOT NULL
+          AND s.warrantyExpiry < CURRENT_DATE
+          AND (s.careStatus IS NULL OR s.careStatus NOT IN ('DA_BAN_LAI', 'VOIDED'))
+          AND (s.orderStatus IS NULL OR (
+                LOWER(s.orderStatus) NOT LIKE '%hủy%' 
+            AND LOWER(s.orderStatus) NOT LIKE '%huỷ%' 
+            AND LOWER(s.orderStatus) NOT LIKE '%trả%' 
+            AND LOWER(s.orderStatus) NOT LIKE '%cancel%'))
+          AND EXISTS (
+              SELECT 1 FROM com.qkshop.tonkho.repair.RepairOrder r
+              WHERE (r.status IS NULL OR UPPER(r.status) <> 'CANCELLED')
+                AND (
+                    (s.serialKeys IS NOT NULL AND TRIM(s.serialKeys) <> '' AND r.deviceSerial IS NOT NULL AND LOWER(TRIM(r.deviceSerial)) = LOWER(TRIM(s.serialKeys)))
+                    OR (s.transactionId IS NOT NULL AND TRIM(s.transactionId) <> '' AND r.sourceOrderCode IS NOT NULL AND LOWER(TRIM(r.sourceOrderCode)) = LOWER(TRIM(s.transactionId)))
+                    OR (s.matchedCycleId IS NOT NULL AND TRIM(s.matchedCycleId) <> '' AND r.sourceOrderCode IS NOT NULL AND LOWER(TRIM(r.sourceOrderCode)) = LOWER(TRIM(s.matchedCycleId)))
+                )
+          )
+        """)
+    long countRepairedExpiredWarranty();
 
     @Query("""
         SELECT DISTINCT s.brand FROM SalesOrder s

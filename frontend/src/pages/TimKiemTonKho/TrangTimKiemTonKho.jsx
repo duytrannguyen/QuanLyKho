@@ -1,106 +1,318 @@
-import React, { useState, useEffect } from 'react';
-import { Search, Check, Lock, Trash2, History } from 'lucide-react';
-import { apiTonKho, apiMayMoc } from '../../api';
-import { formatCurrency, parseCurrency, formatDate } from '../../utils/dinh_dang';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Search, Check, Lock, Trash2, History, Edit3 } from 'lucide-react';
+import { apiTonKho, apiMayMoc, apiCatalog } from '../../api';
+import { formatCurrency, parseCurrency, formatDate, getTodayDateString, formatConfigDisplayName } from '../../utils/dinh_dang';
 import { useToast } from '../../contexts/notification/NguCanhThongBao';
 import { useAuth } from '../../contexts/NguCanhXacThuc';
-import { formatCycleState } from '../../constants/trangThai';
+import { formatCycleState, INTAKE_TYPE_MAP, CYCLE_STATE_MAP } from '../../constants/trangThai';
 import ModalSoXuatKhac from './ModalSoXuatKhac';
+import ModalSuaCauHinhVaGia from './ModalSuaCauHinhVaGia';
+
+const DEFAULT_RAM_OPTIONS = ['4GB', '8GB', '12GB', '16GB', '18GB', '20GB', '24GB', '32GB', '36GB', '48GB', '64GB'];
+const DEFAULT_SSD_OPTIONS = ['128GB', '256GB', '512GB', '1TB', '2TB'];
+const SEGMENT_LABEL_MAP = {
+  OFFICE: 'Văn phòng (Office)',
+  GAMING: 'Gaming',
+  WORKSTATION: 'Máy trạm (Workstation)',
+  MACBOOK: 'MacBook'
+};
+
+function normalizeRamValue(raw) {
+  const trimmed = (raw || '').trim();
+  if (/^\d+$/.test(trimmed)) return `${trimmed}GB`;
+  return trimmed;
+}
+
+const getGroupKey = (item) => {
+  if (!item) return null;
+  if (item.config?.configId) return `CFG:${item.config.configId}`;
+  if (item.config?.id != null) return `CFG_ID:${item.config.id}`;
+  if (item.variant?.variantId) return `VAR:${item.variant.variantId}`;
+  if (item.variant?.id != null) return `VAR_ID:${item.variant.id}`;
+  return null;
+};
 
 export default function TrangTimKiemTonKho() {
   const { showToast, confirm } = useToast();
   const { hasPermission, requirePermission } = useAuth();
-  const canUpdateMachine = hasPermission('MACHINE_UPDATE');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const canUpdateMachine = hasPermission('MACHINE_UPDATE') || hasPermission('IMPORT_MACHINE');
   const canExportOther = hasPermission('MACHINE_EXPORT_OTHER');
   const canDeleteMachine = hasPermission('MACHINE_DELETE');
-  const [query, setQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [brand, setBrand] = useState('Tất cả');
-  const [status, setStatus] = useState('Tất cả');
-  const [segment, setSegment] = useState('Tất cả');
+
+  const initialQuery = searchParams.get('q') || '';
+  const [query, setQuery] = useState(initialQuery);
+  const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
+  const [brand, setBrand] = useState(() => searchParams.get('brand') || 'Tất cả');
+  const [status, setStatus] = useState(() => searchParams.get('status') || 'Tất cả');
+  const [segment, setSegment] = useState(() => searchParams.get('segment') || 'Tất cả');
   const [results, setResults] = useState([]);
   const [pageInfo, setPageInfo] = useState({ number: 0, totalPages: 0, totalElements: 0 });
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState(() => {
+    const p = parseInt(searchParams.get('page'), 10);
+    return !isNaN(p) && p >= 0 ? p : 0;
+  });
   const [activeVariant, setActiveVariant] = useState(null);
   const [expandedRow, setExpandedRow] = useState(null);
   const [innerPage, setInnerPage] = useState(0);
   const [activeModal, setActiveModal] = useState({ type: null, payload: null });
   const [modalForm, setModalForm] = useState({ price: '', reason: '', reference: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
   const [showExportHistory, setShowExportHistory] = useState(false);
-  
+  const [bulkEditVariant, setBulkEditVariant] = useState(null);
+
+  // Refs lưu vị trí hiện tại để khôi phục chính xác sau mọi thao tác cập nhật/xóa/xuất
+  const activeVariantRef = useRef(null);
+  const resultsRef = useRef([]);
+  const innerPageRef = useRef(0);
+  const expandedRowRef = useRef(null);
+  const initialGroupParamRef = useRef(searchParams.get('group') || null);
+
+  useEffect(() => { activeVariantRef.current = activeVariant; }, [activeVariant]);
+  useEffect(() => { resultsRef.current = results; }, [results]);
+  useEffect(() => { innerPageRef.current = innerPage; }, [innerPage]);
+  useEffect(() => { expandedRowRef.current = expandedRow; }, [expandedRow]);
+
   const [filterOptions, setFilterOptions] = useState({
     brands: [],
     segments: [],
-    productLines: []
+    productLines: [],
+    models: [],
+    cpus: [],
+    gpus: [],
+    screenSizes: [],
+    rams: DEFAULT_RAM_OPTIONS,
+    ssds: DEFAULT_SSD_OPTIONS
   });
 
-  useEffect(() => {
-    setInnerPage(0);
-    setExpandedRow(null);
-  }, [activeVariant?.variant?.id]);
-
   const getDisplayName = (variant) => {
-    return variant?.variantName || 'Không xác định';
+    return formatConfigDisplayName(variant?.variantName, variant?.touchFlag, {
+      screenSize: variant?.screenSize
+    }) || 'Không xác định';
   };
 
-  useEffect(() => {
-    // Load dynamic filters
+  const getGroupDisplayName = (group) => {
+    return formatConfigDisplayName(
+      group?.config?.displayName || group?.variant?.variantName,
+      group?.variant?.touchFlag,
+      {
+        screenSize: group?.variant?.screenSize,
+        ram: group?.config?.ramCode,
+        ssd: group?.config?.ssdCode
+      }
+    ) || 'Không xác định';
+  };
+
+  const loadFilterOptions = useCallback(() => {
+    // Load dynamic filters & catalog suggestions
     apiTonKho.getFilters().then(res => {
-      setFilterOptions({
+      setFilterOptions(prev => ({
+        ...prev,
         brands: res.data?.brands || [],
         segments: res.data?.segments || [],
-        productLines: res.data?.productLines || []
-      });
+        productLines: res.data?.productLines || [],
+        cpus: res.data?.cpus || [],
+        gpus: res.data?.gpus || [],
+        screenSizes: res.data?.screenSizes || []
+      }));
     }).catch(console.error);
+
+    Promise.all([
+      apiCatalog.getModelLines().catch(() => ({ data: [] })),
+      apiCatalog.getPlatforms().catch(() => ({ data: [] })),
+      apiCatalog.getConfigs().catch(() => ({ data: [] }))
+    ]).then(([linesRes, platformsRes, configsRes]) => {
+      const catalogRams = (configsRes.data || [])
+        .map(c => c.ramCode && c.ramCode.trim())
+        .filter(r => r && r !== '-' && r.toLowerCase() !== 'chưa rõ');
+      const catalogSsds = (configsRes.data || [])
+        .map(c => c.ssdCode && c.ssdCode.trim())
+        .filter(s => s && s !== '-' && s.toLowerCase() !== 'chưa rõ');
+      setFilterOptions(prev => ({
+        ...prev,
+        productLines: linesRes.data?.map(l => l.modelLineName) || prev.productLines,
+        models: platformsRes.data?.map(p => p.displayName) || [],
+        rams: [...new Set([...DEFAULT_RAM_OPTIONS, ...catalogRams])],
+        ssds: [...new Set([...DEFAULT_SSD_OPTIONS, '4TB', ...catalogSsds])]
+      }));
+    });
   }, []);
 
-  const fetchInventory = async () => {
+  useEffect(() => {
+    loadFilterOptions();
+  }, [loadFilterOptions]);
+
+  const hasActiveCriteria =
+    debouncedQuery.trim().length > 0 ||
+    brand !== 'Tất cả' ||
+    status !== 'Tất cả' ||
+    segment !== 'Tất cả';
+
+  // Đồng bộ trạng thái tìm kiếm, bộ lọc, trang và nhóm đang chọn lên URL (replace để không làm bẩn history)
+  useEffect(() => {
+    const nextParams = new URLSearchParams();
+    if (debouncedQuery.trim()) nextParams.set('q', debouncedQuery.trim());
+    if (brand && brand !== 'Tất cả') nextParams.set('brand', brand);
+    if (segment && segment !== 'Tất cả') nextParams.set('segment', segment);
+    if (status && status !== 'Tất cả') nextParams.set('status', status);
+    if (hasActiveCriteria && page > 0) nextParams.set('page', String(page));
+    const currentKey = hasActiveCriteria ? getGroupKey(activeVariant) : null;
+    if (currentKey) nextParams.set('group', currentKey);
+    setSearchParams(nextParams, { replace: true });
+  }, [hasActiveCriteria, debouncedQuery, brand, segment, status, page, activeVariant, setSearchParams]);
+
+  const fetchInventory = useCallback(async ({ preservePosition = false, focusSerial = null, overrideQuery = null } = {}) => {
+    const effectiveQuery = overrideQuery !== null ? overrideQuery : debouncedQuery;
+    const effectiveHasCriteria =
+      effectiveQuery.trim().length > 0 ||
+      brand !== 'Tất cả' ||
+      status !== 'Tất cả' ||
+      segment !== 'Tất cả';
+
+    if (!effectiveHasCriteria) {
+      setResults([]);
+      setPageInfo({ number: 0, totalPages: 0, totalElements: 0 });
+      setActiveVariant(null);
+      setInnerPage(0);
+      setExpandedRow(null);
+      setIsSearching(false);
+      return;
+    }
+
+    const savedScrollY = typeof window !== 'undefined' ? window.scrollY : 0;
+    const prevGroupKey = getGroupKey(activeVariantRef.current) || initialGroupParamRef.current;
+    const prevGroupIndex = prevGroupKey
+      ? resultsRef.current.findIndex(item => getGroupKey(item) === prevGroupKey)
+      : -1;
+    const prevInnerPage = innerPageRef.current;
+    const prevExpandedRow = focusSerial || expandedRowRef.current;
+
+    if (!preservePosition || resultsRef.current.length === 0) {
+      setIsSearching(true);
+    }
+
     try {
-      const res = await apiTonKho.search({ query: debouncedQuery, brand, status, segment, page, size: 10 });
+      const res = await apiTonKho.search({ query: effectiveQuery, brand, status, segment, page, size: 10 });
       if (res.data && res.data.content) {
-        setResults(res.data.content);
+        const content = res.data.content;
+
+        // Nếu xóa/xuất hết máy ở trang cuối cùng (page > 0), tự lùi về trang liền trước thay vì rơi vào trang rỗng
+        if (content.length === 0 && res.data.totalPages > 0 && page >= res.data.totalPages) {
+          setPage(Math.max(0, res.data.totalPages - 1));
+          return;
+        }
+
+        setResults(content);
         setPageInfo({
           number: res.data.number,
           totalPages: res.data.totalPages,
           totalElements: res.data.totalElements
         });
-        if (res.data.content.length > 0) {
-          setActiveVariant(res.data.content[0]);
+
+        if (content.length > 0) {
+          // Nếu vừa sửa cấu hình hoặc đổi Serial cho máy, ưu tiên tìm nhóm đang chứa Serial đó
+          const groupByFocusedSerial = focusSerial
+            ? content.find(item =>
+                (item.machines || []).some(m => m.serial && m.serial.toUpperCase() === focusSerial.toUpperCase())
+              )
+            : null;
+          const matchedGroup =
+            groupByFocusedSerial ||
+            (prevGroupKey ? content.find(item => getGroupKey(item) === prevGroupKey) : null);
+          initialGroupParamRef.current = null;
+
+          if (matchedGroup) {
+            setActiveVariant(matchedGroup);
+            const machinesList = matchedGroup.machines || [];
+            const maxInnerPage = Math.max(0, Math.ceil(machinesList.length / 5) - 1);
+            if (focusSerial) {
+              const targetIdx = machinesList.findIndex(
+                m => m.serial && m.serial.toUpperCase() === focusSerial.toUpperCase()
+              );
+              if (targetIdx >= 0) {
+                setInnerPage(Math.floor(targetIdx / 5));
+              } else {
+                setInnerPage(Math.min(prevInnerPage, maxInnerPage));
+              }
+            } else {
+              setInnerPage(Math.min(prevInnerPage, maxInnerPage));
+            }
+
+            if (preservePosition && prevExpandedRow) {
+              const foundMachine = machinesList.find(
+                m => m.serial && m.serial.toUpperCase() === prevExpandedRow.toUpperCase()
+              );
+              setExpandedRow(foundMachine ? foundMachine.serial : null);
+            } else if (!preservePosition && prevExpandedRow) {
+              const foundMachine = machinesList.find(
+                m => m.serial && m.serial.toUpperCase() === prevExpandedRow.toUpperCase()
+              );
+              if (!foundMachine) setExpandedRow(null);
+            }
+          } else {
+            // Nhóm cũ không còn trên trang này -> giữ vị trí lân cận nhất nếu đang thao tác, ngược lại chọn nhóm đầu
+            const fallbackIndex = preservePosition && prevGroupIndex >= 0
+              ? Math.min(prevGroupIndex, content.length - 1)
+              : 0;
+            setActiveVariant(content[fallbackIndex]);
+            setInnerPage(0);
+            setExpandedRow(null);
+          }
         } else {
           setActiveVariant(null);
+          setInnerPage(0);
+          setExpandedRow(null);
+        }
+
+        if (preservePosition && typeof window !== 'undefined') {
+          requestAnimationFrame(() => {
+            window.scrollTo({ top: savedScrollY, behavior: 'instant' });
+          });
         }
       } else {
         setResults(res.data || []);
       }
     } catch (err) {
       console.error(err);
+    } finally {
+      setIsSearching(false);
     }
-  };
+  }, [debouncedQuery, brand, status, segment, page]);
 
-  // Chỉ debounce cho từ khóa gõ tìm kiếm (300ms)
+  // Chỉ debounce và đưa về trang 0 khi người dùng thực sự gõ thay đổi từ khóa tìm kiếm (300ms)
   useEffect(() => {
+    if (query === debouncedQuery) return;
     const timer = setTimeout(() => {
       setDebouncedQuery(query);
       setPage(0);
     }, 300);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, debouncedQuery]);
 
-  // Tải ngay lập tức (0ms) khi vào trang, chuyển trang hoặc đổi dropdown lọc
+  // Tải danh sách khi bộ lọc tìm kiếm hoặc trang thay đổi (vẫn giữ nhóm nếu nhóm đó còn trong kết quả)
   useEffect(() => {
-    fetchInventory();
-  }, [debouncedQuery, brand, status, segment, page]);
-
-  useEffect(() => {
-    setPage(0);
-  }, [brand, status, segment]);
+    fetchInventory({ preservePosition: true });
+  }, [fetchInventory]);
 
   const clearFilters = () => {
     setQuery('');
+    setDebouncedQuery('');
     setBrand('Tất cả');
     setStatus('Tất cả');
     setSegment('Tất cả');
+    setPage(0);
+  };
+
+  const handleSelectVariantGroup = (item) => {
+    const prevKey = getGroupKey(activeVariant);
+    const nextKey = getGroupKey(item);
+    setActiveVariant(item);
+    if (prevKey !== nextKey) {
+      setInnerPage(0);
+      setExpandedRow(null);
+    }
   };
 
   const toggleExpand = (serial) => {
@@ -111,14 +323,81 @@ export default function TrangTimKiemTonKho() {
     }
   };
 
-  const handleUpdatePriceAll = () => {
-    if (!requirePermission('MACHINE_UPDATE', showToast, 'Sửa giá cấu hình hàng loạt')) return;
+  const handleOpenBulkConfigPrice = () => {
+    if (!canUpdateMachine) {
+      requirePermission('MACHINE_UPDATE', showToast, 'Sửa cấu hình & giá hàng loạt');
+      return;
+    }
     if (!activeVariant || !activeVariant.machines || activeVariant.machines.length === 0) {
       showToast('Không có máy nào để cập nhật', 'danger');
       return;
     }
-    setModalForm({ price: activeVariant.machines[0]?.price ? activeVariant.machines[0].price.toString() : '', reason: '' });
-    setActiveModal({ type: 'PRICE_ALL', payload: { variant: activeVariant } });
+    setBulkEditVariant(activeVariant);
+  };
+
+  const handleOpenFullEdit = async (machine) => {
+    if (!canUpdateMachine) {
+      requirePermission('MACHINE_UPDATE', showToast, 'Chỉnh sửa thông tin sản phẩm');
+      return;
+    }
+    const validPresets = [
+      'BH phần cứng 3 tháng',
+      'BH phần cứng 6 tháng',
+      'BH phần cứng 9 tháng',
+      'BH phần cứng 12 tháng',
+      'Bảo hành hãng',
+      'Không BH'
+    ];
+    try {
+      const res = await apiMayMoc.getBySerial(machine.serial);
+      const m = res?.data || {};
+      const currentWp = m.warrantyPeriod ?? machine.warrantyPeriod ?? '';
+      const currentExp = m.warrantyExpiry ?? machine.warrantyExpiry ?? '';
+      let warrantyOption = '';
+      let customWarranty = '';
+      if (currentExp || (currentWp && currentWp.toLowerCase().includes('hãng'))) {
+        warrantyOption = 'Bảo hành hãng';
+      } else if (validPresets.includes(currentWp)) {
+        warrantyOption = currentWp;
+      } else if (currentWp) {
+        warrantyOption = 'Khác';
+        customWarranty = currentWp;
+      }
+
+      const fallbackPlatform = activeVariant?.variant?.platform;
+      const fallbackModelLine = fallbackPlatform?.modelLine;
+      const fallbackBrand = fallbackModelLine?.brand;
+
+      setModalForm({
+        newSerial: m.serial || machine.serial || '',
+        brand: m.brand || fallbackBrand?.brandName || '',
+        productLine: m.productLine || fallbackModelLine?.modelLineName || '',
+        modelFull: m.platformCode || m.sourceModelText || fallbackPlatform?.platformCode || '',
+        segment: SEGMENT_LABEL_MAP[m.segment || fallbackModelLine?.segmentCode] || '',
+        importType: m.intakeType || 'PURCHASE',
+        status: m.state || machine.status || 'READY',
+        importDate: (m.intakeAt || machine.intakeAt)
+          ? String(m.intakeAt || machine.intakeAt).substring(0, 10)
+          : getTodayDateString(),
+        warrantyOption,
+        warrantyExpiry: currentExp ? String(currentExp).substring(0, 10) : '',
+        customWarranty,
+        cpu: (!m.cpu || m.cpu === 'N/A') ? (activeVariant?.variant?.cpuCode || '') : m.cpu,
+        gpu: (!m.gpu || m.gpu === 'ONBOARD' || m.gpu === 'N/A') ? (activeVariant?.variant?.gpuCode || '') : m.gpu,
+        ram: m.ram || machine.ram || '16GB',
+        ssd: m.ssd || machine.ssd || '512GB',
+        touchscreen:
+          m.touch === 'YES' || m.touch === 'Cảm ứng' || activeVariant?.variant?.touchFlag === 'YES'
+            ? 'Cảm ứng'
+            : 'Không cảm ứng',
+        screenSize: m.screenSize || activeVariant?.variant?.screenSize || '',
+        price: (m.salePrice ?? machine.price) ? String(m.salePrice ?? machine.price) : '',
+        notes: m.note ?? machine.notes ?? ''
+      });
+      setActiveModal({ type: 'EDIT_FULL', payload: { machine, originalSerial: machine.serial } });
+    } catch (err) {
+      showToast('Không thể tải chi tiết máy: ' + (err.userMessage || err.message), 'danger');
+    }
   };
 
   const handleUpdateSinglePrice = (machine) => {
@@ -143,7 +422,7 @@ export default function TrangTimKiemTonKho() {
       'Bảo hành hãng',
       'Không BH'
     ];
-    let opt = 'BH phần cứng 6 tháng';
+    let opt = '';
     let custom = '';
     const currentWp = machine.warrantyPeriod || '';
     if (machine.warrantyExpiry || currentWp.toLowerCase().includes('hãng')) {
@@ -179,7 +458,7 @@ export default function TrangTimKiemTonKho() {
     try {
       await apiMayMoc.delete(machine.serial);
       showToast(`Đã xóa máy ${machine.serial} khỏi kho thành công`, 'success');
-      fetchInventory();
+      await fetchInventory({ preservePosition: true });
     } catch (err) {
       showToast('Không thể xóa máy: ' + (err.userMessage || err.message), 'danger');
     }
@@ -189,14 +468,71 @@ export default function TrangTimKiemTonKho() {
     setIsSubmitting(true);
     try {
       const { type, payload } = activeModal;
-      if (type === 'PRICE_ALL') {
-        const newPrice = parseCurrency(modalForm.price);
-        if (!newPrice || isNaN(newPrice)) throw new Error("Giá không hợp lệ");
-        const serials = (payload.variant.machines || []).map(m => m.serial).filter(Boolean);
-        if (serials.length > 0) {
-          await apiMayMoc.bulkUpdatePrice(serials, newPrice);
+      let focusSerialAfterSave = null;
+      let overrideQueryAfterSave = null;
+
+      if (type === 'EDIT_FULL') {
+        const trimmedSerial = (modalForm.newSerial || '').trim();
+        if (!trimmedSerial) throw new Error('Vui lòng nhập số Serial');
+        if (!modalForm.brand?.trim()) throw new Error('Vui lòng nhập Hãng');
+        if (!modalForm.productLine?.trim()) throw new Error('Vui lòng nhập Dòng máy');
+        if (!modalForm.modelFull?.trim()) throw new Error('Vui lòng nhập Model đầy đủ');
+        if (!modalForm.cpu?.trim()) throw new Error('Vui lòng nhập CPU');
+        const normalizedRam = normalizeRamValue(modalForm.ram);
+        if (!normalizedRam) throw new Error('Vui lòng nhập dung lượng RAM');
+        if (!modalForm.ssd?.trim()) throw new Error('Vui lòng chọn dung lượng SSD');
+
+        const resolvedWp = !modalForm.warrantyOption
+          ? null
+          : modalForm.warrantyOption === 'Bảo hành hãng'
+            ? 'Bảo hành hãng'
+            : modalForm.warrantyOption === 'Khác'
+              ? (modalForm.customWarranty ? modalForm.customWarranty.trim() : null)
+              : modalForm.warrantyOption;
+        const resolvedExpiry =
+          modalForm.warrantyOption === 'Bảo hành hãng' && modalForm.warrantyExpiry
+            ? modalForm.warrantyExpiry
+            : null;
+        const parsedPrice = parseCurrency(modalForm.price);
+
+        await apiMayMoc.update(payload.originalSerial, {
+          newSerial: trimmedSerial,
+          brand: modalForm.brand.trim(),
+          productLine: modalForm.productLine.trim(),
+          modelFull: modalForm.modelFull.trim(),
+          segment: modalForm.segment || '',
+          importType: modalForm.importType,
+          status: modalForm.status,
+          importDate: modalForm.importDate,
+          warrantyPeriod: resolvedWp,
+          warrantyExpiry: resolvedExpiry,
+          cpu: modalForm.cpu.trim(),
+          gpu: (modalForm.gpu || '').trim(),
+          ram: normalizedRam,
+          ssd: modalForm.ssd.trim(),
+          touchscreen: modalForm.touchscreen,
+          screenSize: (modalForm.screenSize || '').trim(),
+          price: parsedPrice ? parsedPrice : null,
+          notes: modalForm.notes || ''
+        });
+
+        const newSerialUpper = trimmedSerial.toUpperCase();
+        focusSerialAfterSave = newSerialUpper;
+        expandedRowRef.current = newSerialUpper;
+        setExpandedRow(newSerialUpper);
+
+        // Nếu người dùng đang tìm đúng số Serial cũ vừa được sửa lại -> tự cập nhật ô tìm kiếm sang Serial mới để giữ máy trên màn hình
+        if (
+          query.trim().toUpperCase() === payload.originalSerial.trim().toUpperCase() &&
+          newSerialUpper !== payload.originalSerial.trim().toUpperCase()
+        ) {
+          setQuery(trimmedSerial);
+          setDebouncedQuery(trimmedSerial);
+          overrideQueryAfterSave = trimmedSerial;
         }
-        showToast('Cập nhật giá hàng loạt thành công', 'success');
+
+        showToast('Đã cập nhật trực tiếp thông tin sản phẩm thành công!', 'success');
+        loadFilterOptions();
       } else if (type === 'PRICE_SINGLE') {
         const newPrice = parseCurrency(modalForm.price);
         if (!newPrice || isNaN(newPrice)) throw new Error("Giá không hợp lệ");
@@ -218,7 +554,6 @@ export default function TrangTimKiemTonKho() {
           warrantyExpiry: resolvedExpiry
         });
         showToast('Cập nhật bảo hành thành công', 'success');
-        fetchInventory();
       } else if (type === 'INSPECTION') {
         if (!modalForm.reason.trim()) throw new Error("Vui lòng nhập lý do");
         await apiMayMoc.update(payload.machine.serial, { status: 'NEEDS_INSPECTION', notes: modalForm.reason });
@@ -235,7 +570,11 @@ export default function TrangTimKiemTonKho() {
       }
       
       setActiveModal({ type: null, payload: null });
-      fetchInventory();
+      await fetchInventory({
+        preservePosition: true,
+        focusSerial: focusSerialAfterSave,
+        overrideQuery: overrideQueryAfterSave
+      });
     } catch (err) {
       showToast('Thao tác thất bại: ' + (err.userMessage || err.message), 'danger');
     } finally {
@@ -248,30 +587,43 @@ export default function TrangTimKiemTonKho() {
   return (
     <div className="container-fluid p-0">
       <div className="d-flex flex-wrap gap-2 gap-md-3 mb-4 align-items-center">
-        <div className="flex-grow-1 position-relative" style={{ minWidth: '220px', maxWidth: '400px' }}>
+        <div className="flex-grow-1 position-relative" style={{ minWidth: '220px', maxWidth: '420px' }}>
           <Search size={16} className="position-absolute text-secondary" style={{ left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
-          <input className="form-control ps-5" style={{ height: '40px' }}
-            placeholder="Tìm theo dòng máy, model, cấu hình, biến thể hoặc serial"
-            value={query} onChange={e => setQuery(e.target.value)} />
+          <input
+            className="form-control ps-5"
+            style={{ height: '40px' }}
+            placeholder="Nhập dòng máy, model, cấu hình hoặc serial để tra cứu..."
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                setDebouncedQuery(query);
+                setPage(0);
+              }
+            }}
+            autoFocus
+          />
         </div>
-        <select className="form-select flex-grow-1 flex-sm-grow-0" style={{ width: 'auto', minWidth: '150px', height: '40px' }} value={segment} onChange={e => setSegment(e.target.value)}>
+        <select className="form-select flex-grow-1 flex-sm-grow-0" style={{ width: 'auto', minWidth: '150px', height: '40px' }} value={segment} onChange={e => { setSegment(e.target.value); setPage(0); }}>
           <option value="Tất cả">Phân khúc: Tất cả</option>
           {filterOptions.segments.map(seg => (
             <option key={seg} value={seg}>{seg}</option>
           ))}
         </select>
-        <select className="form-select flex-grow-1 flex-sm-grow-0" style={{ width: 'auto', minWidth: '130px', height: '40px' }} value={brand} onChange={e => setBrand(e.target.value)}>
+        <select className="form-select flex-grow-1 flex-sm-grow-0" style={{ width: 'auto', minWidth: '130px', height: '40px' }} value={brand} onChange={e => { setBrand(e.target.value); setPage(0); }}>
           <option value="Tất cả">Hãng: Tất cả</option>
           {filterOptions.brands.map(b => (
             <option key={b} value={b}>{b}</option>
           ))}
         </select>
-        <select className="form-select flex-grow-1 flex-sm-grow-0" style={{ width: 'auto', minWidth: '140px', height: '40px' }} value={status} onChange={e => setStatus(e.target.value)}>
+        <select className="form-select flex-grow-1 flex-sm-grow-0" style={{ width: 'auto', minWidth: '140px', height: '40px' }} value={status} onChange={e => { setStatus(e.target.value); setPage(0); }}>
           <option value="Tất cả">Trạng thái: Tất cả</option>
           <option value="READY">Sẵn sàng bán</option>
           <option value="NEEDS_INSPECTION">Cần kiểm tra</option>
         </select>
-        <button className="btn btn-outline-secondary" style={{ height: '40px' }} onClick={clearFilters}>Xóa bộ lọc</button>
+        {hasActiveSearchOrFilter && (
+          <button className="btn btn-outline-secondary" style={{ height: '40px' }} onClick={clearFilters}>Xóa bộ lọc</button>
+        )}
         <button 
           className="btn btn-warning d-flex align-items-center gap-2 text-dark fw-medium ms-auto shadow-sm" 
           style={{ height: '40px' }}
@@ -283,28 +635,47 @@ export default function TrangTimKiemTonKho() {
         </button>
       </div>
 
-      <div className="d-flex justify-content-between align-items-center mb-3">
-        <p className="text-secondary small mb-0 fw-medium">
-          {pageInfo.totalElements > 0 
-            ? `${pageInfo.totalElements} cấu hình tồn kho (${results.reduce((sum, item) => sum + (item.totalCount || 0), 0)} máy đang hiển thị trên trang)`
-            : 'Không tìm thấy máy phù hợp'}
-        </p>
-        
-        {pageInfo.totalPages > 1 && (
-          <div className="d-flex gap-2 align-items-center">
-            <button className="btn btn-sm btn-outline-secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Trước</button>
-            <span className="small text-secondary">Trang {page + 1} / {pageInfo.totalPages}</span>
-            <button className="btn btn-sm btn-outline-secondary" disabled={page >= pageInfo.totalPages - 1} onClick={() => setPage(page + 1)}>Sau</button>
-          </div>
-        )}
-      </div>
+      {hasActiveCriteria && (
+        <div className="d-flex justify-content-between align-items-center mb-3">
+          <p className="text-secondary small mb-0 fw-medium">
+            {isSearching && results.length === 0
+              ? 'Đang tra cứu tồn kho...'
+              : pageInfo.totalElements > 0
+                ? `${pageInfo.totalElements} cấu hình tồn kho (${results.reduce((sum, item) => sum + (item.totalCount || 0), 0)} máy đang hiển thị trên trang)`
+                : 'Không tìm thấy máy phù hợp'}
+          </p>
 
-      {results.length > 0 ? (
+          {pageInfo.totalPages > 1 && (
+            <div className="d-flex gap-2 align-items-center">
+              <button className="btn btn-sm btn-outline-secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Trước</button>
+              <span className="small text-secondary">Trang {page + 1} / {pageInfo.totalPages}</span>
+              <button className="btn btn-sm btn-outline-secondary" disabled={page >= pageInfo.totalPages - 1} onClick={() => setPage(page + 1)}>Sau</button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!hasActiveCriteria && !hasActiveSearchOrFilter ? (
+        <div className="card border-0 shadow-sm rounded-4 p-5 text-center bg-white">
+          <div className="mx-auto mb-3 d-flex align-items-center justify-content-center rounded-circle bg-primary bg-opacity-10 text-primary" style={{ width: '68px', height: '68px' }}>
+            <Search size={32} />
+          </div>
+          <h5 className="fw-bold text-dark mb-2">Nhập từ khóa hoặc chọn bộ lọc để tra cứu tồn kho</h5>
+          <p className="text-secondary small mb-0 mx-auto" style={{ maxWidth: '520px' }}>
+            Gõ tên dòng máy, model, cấu hình (CPU, RAM, SSD), mã cấu hình hoặc số Serial vào ô tìm kiếm, hoặc chọn Phân khúc / Hãng / Trạng thái ở trên để tải dữ liệu.
+          </p>
+        </div>
+      ) : (isSearching || query !== debouncedQuery) && results.length === 0 ? (
+        <div className="card border-0 shadow-sm rounded-4 p-5 text-center bg-white">
+          <div className="spinner-border text-primary mx-auto mb-3" role="status" />
+          <div className="text-secondary fw-medium small">Đang tìm kiếm dữ liệu tồn kho...</div>
+        </div>
+      ) : results.length > 0 ? (
         <div className="row g-4 align-items-start">
         {/* Left Column - Variants */}
         <div className="col-xl-4 col-lg-4 col-md-12 d-flex flex-column gap-3 mb-4 mb-lg-0">
           {results.map(item => {
-            const variantSubtitle = item?.config?.displayName || item?.variant?.variantName || '';
+            const variantSubtitle = getGroupDisplayName(item);
             
             let segmentVal = 'Chưa phân loại';
             const segCode = item?.variant?.platform?.modelLine?.segmentCode;
@@ -313,12 +684,13 @@ export default function TrangTimKiemTonKho() {
             else if (segCode === 'WORKSTATION') segmentVal = 'Máy trạm';
             else if (segCode) segmentVal = segCode;
 
-            const isItemActive = activeVariant?.variant?.id === item?.variant?.id;
+            const itemKey = getGroupKey(item);
+            const isItemActive = itemKey && getGroupKey(activeVariant) === itemKey;
 
             return (
-              <div key={item?.config?.configId || item?.config?.id || item?.variant?.id || Math.random()} 
+              <div key={itemKey || item?.variant?.id} 
                   className={`card shadow-sm border p-3 ${isItemActive ? 'border-primary shadow' : ''}`}
-                  onClick={() => setActiveVariant(item)}
+                  onClick={() => handleSelectVariantGroup(item)}
                   style={{ cursor: 'pointer', transition: 'all 0.2s ease' }}>
                 <div className="d-flex justify-content-between align-items-start mb-1">
                   <div className="fw-bold text-dark">{item?.variant?.platform?.platformCode || getDisplayName(item?.variant)}</div>
@@ -351,16 +723,16 @@ export default function TrangTimKiemTonKho() {
                   <h4 className="fw-bold text-dark mb-1">Chi tiết cấu hình</h4>
                   <h5 className="fw-bold text-dark mb-1">{activeVariant?.variant?.platform?.platformCode || getDisplayName(activeVariant?.variant)}</h5>
                   <p className="small text-secondary mb-0">
-                    {activeVariant?.config?.displayName || activeVariant?.variant?.variantName}
+                    {getGroupDisplayName(activeVariant)}
                   </p>
                 </div>
                 <button
                   className={`btn btn-sm fw-medium d-inline-flex align-items-center gap-1 flex-shrink-0 text-nowrap ${canUpdateMachine ? 'btn-outline-primary' : 'btn-outline-secondary opacity-75'}`}
-                  onClick={handleUpdatePriceAll}
-                  title={canUpdateMachine ? 'Sửa giá toàn bộ máy trong cấu hình này' : 'Cần quyền: Sửa giá bán & Bảo hành máy tồn kho (MACHINE_UPDATE)'}
+                  onClick={handleOpenBulkConfigPrice}
+                  title={canUpdateMachine ? 'Tùy chỉnh cấu hình và giá bán cho các máy trong nhóm này' : 'Cần quyền: Sửa giá bán & Bảo hành máy tồn kho (MACHINE_UPDATE)'}
                 >
-                  {!canUpdateMachine && <Lock size={13} />}
-                  <span>Sửa giá cấu hình này</span>
+                  {canUpdateMachine ? <Edit3 size={13} /> : <Lock size={13} />}
+                  <span>Sửa cấu hình & giá</span>
                 </button>
               </div>
 
@@ -492,6 +864,14 @@ export default function TrangTimKiemTonKho() {
 
                                     <div className="d-flex flex-wrap gap-2 justify-content-end w-100">
                                       <button
+                                        className={`btn btn-sm d-flex align-items-center gap-1 ${canUpdateMachine ? 'btn-primary' : 'btn-light text-muted border'}`}
+                                        onClick={() => handleOpenFullEdit(machine)}
+                                        title={canUpdateMachine ? 'Chỉnh sửa toàn bộ thông tin máy và số Serial trực tiếp' : 'Cần quyền: Sửa thông tin máy (MACHINE_UPDATE hoặc IMPORT_MACHINE)'}
+                                      >
+                                        {canUpdateMachine ? <Edit3 size={13} /> : <Lock size={12} />}
+                                        <span>Chỉnh sửa máy</span>
+                                      </button>
+                                      <button
                                         className={`btn btn-sm d-flex align-items-center gap-1 ${canUpdateMachine ? 'btn-outline-secondary' : 'btn-light text-muted border'}`}
                                         onClick={() => handleUpdateSingleWarranty(machine)}
                                         title={canUpdateMachine ? 'Sửa gói bảo hành của máy' : 'Cần quyền: Sửa giá bán & Bảo hành máy tồn kho (MACHINE_UPDATE)'}
@@ -565,53 +945,329 @@ export default function TrangTimKiemTonKho() {
       {/* Render Modals */}
       {activeModal.type && (
         <div className="modal fade show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(2px)' }} tabIndex="-1">
-          <div className="modal-dialog modal-dialog-centered">
+          <div className={`modal-dialog modal-dialog-centered ${activeModal.type === 'EDIT_FULL' ? 'modal-lg modal-dialog-scrollable' : ''}`}>
             <div className="modal-content border-0 shadow-lg" style={{ borderRadius: '12px' }}>
-              
-              {activeModal.type === 'PRICE_ALL' && (
-                <>
-                  <div className="modal-header border-bottom p-4">
-                    <h5 className="modal-title fw-bold">Sửa giá toàn bộ máy trong cấu hình này</h5>
-                  </div>
-                  <div className="modal-body p-4 d-flex flex-column gap-3">
-                    <div className="d-flex justify-content-between">
-                      <span className="text-secondary small">Mã cấu hình</span>
-                      <span className="fw-bold text-dark">{activeModal.payload.variant.config?.configId || activeModal.payload.variant.variant?.variantId || 'BT-000000'}</span>
-                    </div>
-                    <div className="d-flex justify-content-between">
-                      <span className="text-secondary small">Tên cấu hình</span>
-                      <span className="fw-bold text-dark">{activeModal.payload.variant.config?.displayName || getDisplayName(activeModal.payload.variant.variant)}</span>
-                    </div>
-                    <div className="d-flex justify-content-between">
-                      <span className="text-secondary small">Giá hiện tại</span>
-                      <span className="fw-bold text-dark">
-                        {activeModal.payload.variant.machines[0]?.price ? formatCurrency(activeModal.payload.variant.machines[0].price) + ' đ' : 'Chưa có'}
-                      </span>
-                    </div>
-                    <div className="d-flex justify-content-between">
-                      <span className="text-secondary small">Số máy sẽ áp dụng</span>
-                      <span className="fw-bold text-dark">{activeModal.payload.variant.machines.length}</span>
-                    </div>
 
-                    <div className="mt-2">
-                      <label className="form-label fw-semibold text-dark">Giá bán mới <span className="text-danger">*</span></label>
-                      <input type="text" className="form-control" 
-                        value={formatCurrency(modalForm.price)} 
-                        onChange={e => setModalForm({...modalForm, price: parseCurrency(e.target.value)})}
-                        placeholder="Nhập giá mới..."
-                      />
-                    </div>
-                    <div className="alert alert-info border-info small mb-0 mt-2 p-3">
-                      Sửa theo cấu hình chỉ cập nhật các máy đang tồn trong đúng cấu hình này. Giá của máy đã xuất và hóa đơn bán cũ được giữ nguyên.
+              {activeModal.type === 'EDIT_FULL' && (
+                <>
+                  <datalist id="edit-brand-options">
+                    {filterOptions.brands.map(b => <option key={b} value={b} />)}
+                  </datalist>
+                  <datalist id="edit-line-options">
+                    {filterOptions.productLines.map(l => <option key={l} value={l} />)}
+                  </datalist>
+                  <datalist id="edit-model-options">
+                    {filterOptions.models.map(m => <option key={m} value={m} />)}
+                  </datalist>
+                  <datalist id="edit-cpu-options">
+                    {filterOptions.cpus.map(c => <option key={c} value={c} />)}
+                  </datalist>
+                  <datalist id="edit-gpu-options">
+                    {filterOptions.gpus.map(g => <option key={g} value={g} />)}
+                  </datalist>
+                  <datalist id="edit-ram-options">
+                    {filterOptions.rams.map(r => <option key={r} value={r} />)}
+                  </datalist>
+                  <datalist id="edit-screen-options">
+                    {filterOptions.screenSizes.map(s => <option key={s} value={s} />)}
+                  </datalist>
+
+                  <div className="modal-header border-bottom p-4">
+                    <div>
+                      <h5 className="modal-title fw-bold mb-1">Chỉnh sửa trực tiếp thông tin sản phẩm</h5>
+                      <div className="text-secondary small">
+                        Cập nhật trực tiếp trên máy gốc <strong className="font-monospace text-dark">{activeModal.payload.originalSerial}</strong> — không tạo sản phẩm mới
+                      </div>
                     </div>
                   </div>
+
+                  <div className="modal-body p-4">
+                    <div className="row g-3">
+                      <div className="col-12 col-sm-6">
+                        <label className="form-label fw-semibold text-dark small mb-1">
+                          Số Serial <span className="text-danger">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          className="form-control font-monospace fw-bold"
+                          value={modalForm.newSerial || ''}
+                          onChange={e => setModalForm({ ...modalForm, newSerial: e.target.value })}
+                          placeholder="Nhập lại số Serial đúng..."
+                        />
+                        {modalForm.newSerial &&
+                          modalForm.newSerial.trim().toUpperCase() !== activeModal.payload.originalSerial.toUpperCase() && (
+                            <div className="text-primary small fw-medium mt-1" style={{ fontSize: '0.76rem' }}>
+                              Đổi Serial trực tiếp: {activeModal.payload.originalSerial} → {modalForm.newSerial.trim().toUpperCase()}
+                            </div>
+                          )}
+                      </div>
+
+                      <div className="col-12 col-sm-6">
+                        <label className="form-label fw-semibold text-dark small mb-1">
+                          Hãng <span className="text-danger">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          list="edit-brand-options"
+                          value={modalForm.brand || ''}
+                          onChange={e => setModalForm({ ...modalForm, brand: e.target.value })}
+                        />
+                      </div>
+
+                      <div className="col-12 col-sm-6">
+                        <label className="form-label fw-semibold text-dark small mb-1">
+                          Dòng máy <span className="text-danger">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          list="edit-line-options"
+                          value={modalForm.productLine || ''}
+                          onChange={e => setModalForm({ ...modalForm, productLine: e.target.value })}
+                        />
+                      </div>
+
+                      <div className="col-12 col-sm-6">
+                        <label className="form-label fw-semibold text-dark small mb-1">
+                          Model đầy đủ <span className="text-danger">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          list="edit-model-options"
+                          value={modalForm.modelFull || ''}
+                          onChange={e => setModalForm({ ...modalForm, modelFull: e.target.value })}
+                        />
+                      </div>
+
+                      <div className="col-12 col-sm-4">
+                        <label className="form-label fw-semibold text-dark small mb-1">Phân khúc</label>
+                        <select
+                          className="form-select"
+                          value={modalForm.segment || ''}
+                          onChange={e => setModalForm({ ...modalForm, segment: e.target.value })}
+                        >
+                          <option value="">Tự đề xuất theo dòng máy</option>
+                          <option value="Văn phòng (Office)">Văn phòng (Office)</option>
+                          <option value="Gaming">Gaming</option>
+                          <option value="Máy trạm (Workstation)">Máy trạm (Workstation)</option>
+                          <option value="MacBook">MacBook</option>
+                        </select>
+                      </div>
+
+                      <div className="col-12 col-sm-4">
+                        <label className="form-label fw-semibold text-dark small mb-1">Nghiệp vụ nhập</label>
+                        <select
+                          className="form-select"
+                          value={modalForm.importType || 'PURCHASE'}
+                          onChange={e => setModalForm({ ...modalForm, importType: e.target.value })}
+                        >
+                          <option value="PURCHASE">{INTAKE_TYPE_MAP.PURCHASE}</option>
+                          <option value="CUSTOMER_BUYBACK">{INTAKE_TYPE_MAP.CUSTOMER_BUYBACK}</option>
+                          <option value="CUSTOMER_RETURN">{INTAKE_TYPE_MAP.CUSTOMER_RETURN}</option>
+                          <option value="OPENING_BALANCE">{INTAKE_TYPE_MAP.OPENING_BALANCE}</option>
+                        </select>
+                      </div>
+
+                      <div className="col-12 col-sm-4">
+                        <label className="form-label fw-semibold text-dark small mb-1">Trạng thái</label>
+                        <select
+                          className="form-select"
+                          value={modalForm.status || 'READY'}
+                          onChange={e => setModalForm({ ...modalForm, status: e.target.value })}
+                        >
+                          <option value="READY">{CYCLE_STATE_MAP.READY}</option>
+                          <option value="NEEDS_INSPECTION">{CYCLE_STATE_MAP.NEEDS_INSPECTION}</option>
+                        </select>
+                      </div>
+
+                      <div className="col-12 col-sm-6">
+                        <label className="form-label fw-semibold text-dark small mb-1">Ngày nhập</label>
+                        <input
+                          type="date"
+                          className="form-control"
+                          value={modalForm.importDate || ''}
+                          onChange={e => setModalForm({ ...modalForm, importDate: e.target.value })}
+                        />
+                      </div>
+
+                      <div className="col-12 col-sm-6">
+                        <label className="form-label fw-semibold text-dark small mb-1">Gói bảo hành</label>
+                        <select
+                          className="form-select"
+                          value={modalForm.warrantyOption || ''}
+                          onChange={e => setModalForm({ ...modalForm, warrantyOption: e.target.value })}
+                        >
+                          <option value="">-- Chưa gán (Cập nhật sau) --</option>
+                          <option value="BH phần cứng 3 tháng">BH phần cứng 3 tháng</option>
+                          <option value="BH phần cứng 6 tháng">BH phần cứng 6 tháng</option>
+                          <option value="BH phần cứng 9 tháng">BH phần cứng 9 tháng</option>
+                          <option value="BH phần cứng 12 tháng">BH phần cứng 12 tháng</option>
+                          <option value="Bảo hành hãng">Bảo hành hãng</option>
+                          <option value="Không BH">Không BH</option>
+                          <option value="Khác">Khác (Tự nhập)</option>
+                        </select>
+                      </div>
+
+                      {modalForm.warrantyOption === 'Bảo hành hãng' && (
+                        <div className="col-12">
+                          <label className="form-label fw-semibold text-primary small mb-1">
+                            Ngày kết thúc bảo hành hãng (Không bắt buộc)
+                          </label>
+                          <input
+                            type="date"
+                            className="form-control border-primary-subtle"
+                            value={modalForm.warrantyExpiry || ''}
+                            onChange={e => setModalForm({ ...modalForm, warrantyExpiry: e.target.value })}
+                          />
+                        </div>
+                      )}
+
+                      {modalForm.warrantyOption === 'Khác' && (
+                        <div className="col-12">
+                          <label className="form-label fw-semibold text-dark small mb-1">
+                            Nội dung gói bảo hành tùy chỉnh
+                          </label>
+                          <input
+                            type="text"
+                            className="form-control"
+                            placeholder="VD: Bảo hành 1 đổi 1 trong 30 ngày..."
+                            value={modalForm.customWarranty || ''}
+                            onChange={e => setModalForm({ ...modalForm, customWarranty: e.target.value })}
+                          />
+                        </div>
+                      )}
+
+                      <div className="col-12 pt-2 border-top">
+                        <div className="fw-bold text-dark small text-uppercase">Cấu hình & Giá bán</div>
+                      </div>
+
+                      <div className="col-12 col-sm-6">
+                        <label className="form-label fw-semibold text-dark small mb-1">
+                          CPU <span className="text-danger">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          list="edit-cpu-options"
+                          value={modalForm.cpu || ''}
+                          onChange={e => setModalForm({ ...modalForm, cpu: e.target.value })}
+                        />
+                      </div>
+
+                      <div className="col-12 col-sm-6">
+                        <label className="form-label fw-semibold text-dark small mb-1">GPU</label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          list="edit-gpu-options"
+                          placeholder="Intel Iris Xe / RTX..."
+                          value={modalForm.gpu || ''}
+                          onChange={e => setModalForm({ ...modalForm, gpu: e.target.value })}
+                        />
+                      </div>
+
+                      <div className="col-12 col-sm-4">
+                        <label className="form-label fw-semibold text-dark small mb-1">
+                          RAM <span className="text-danger">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          list="edit-ram-options"
+                          maxLength={30}
+                          placeholder="VD: 16GB, 24GB..."
+                          value={modalForm.ram || ''}
+                          onChange={e => setModalForm({ ...modalForm, ram: e.target.value })}
+                          onBlur={() => setModalForm(prev => ({ ...prev, ram: normalizeRamValue(prev.ram) }))}
+                        />
+                      </div>
+
+                      <div className="col-12 col-sm-4">
+                        <label className="form-label fw-semibold text-dark small mb-1">
+                          SSD <span className="text-danger">*</span>
+                        </label>
+                        <select
+                          className="form-select"
+                          value={modalForm.ssd || '512GB'}
+                          onChange={e => setModalForm({ ...modalForm, ssd: e.target.value })}
+                        >
+                          {DEFAULT_SSD_OPTIONS.map(opt => (
+                            <option key={opt} value={opt}>{opt}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="col-12 col-sm-4">
+                        <label className="form-label fw-semibold text-dark small mb-1">Cảm ứng</label>
+                        <select
+                          className="form-select"
+                          value={modalForm.touchscreen || 'Không cảm ứng'}
+                          onChange={e => setModalForm({ ...modalForm, touchscreen: e.target.value })}
+                        >
+                          <option value="Không cảm ứng">Không cảm ứng</option>
+                          <option value="Cảm ứng">Cảm ứng</option>
+                        </select>
+                      </div>
+
+                      <div className="col-12 col-sm-4">
+                        <label className="form-label fw-semibold text-dark small mb-1">Màn hình</label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          list="edit-screen-options"
+                          placeholder="VD: 14 inch"
+                          value={modalForm.screenSize || ''}
+                          onChange={e => setModalForm({ ...modalForm, screenSize: e.target.value })}
+                        />
+                      </div>
+
+                      <div className="col-12 col-sm-4">
+                        <label className="form-label fw-semibold text-dark small mb-1">Giá bán (VND)</label>
+                        <input
+                          type="text"
+                          className="form-control text-success fw-bold"
+                          placeholder="Bổ sung sau..."
+                          value={formatCurrency(modalForm.price)}
+                          onChange={e => setModalForm({ ...modalForm, price: parseCurrency(e.target.value) })}
+                        />
+                      </div>
+
+                      <div className="col-12 col-sm-4">
+                        <label className="form-label fw-semibold text-dark small mb-1">Ghi chú</label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          placeholder="Nếu có..."
+                          value={modalForm.notes || ''}
+                          onChange={e => setModalForm({ ...modalForm, notes: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="modal-footer border-top p-3 d-flex gap-2">
-                    <button className="btn btn-outline-secondary" onClick={() => setActiveModal({type: null, payload: null})} disabled={isSubmitting}>Quay lại</button>
-                    <button className="btn btn-primary" onClick={submitModal} disabled={isSubmitting}>Kiểm tra thay đổi</button>
+                    <button
+                      type="button"
+                      className="btn btn-outline-secondary"
+                      onClick={() => setActiveModal({ type: null, payload: null })}
+                      disabled={isSubmitting}
+                    >
+                      Quay lại
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary fw-semibold px-4"
+                      onClick={submitModal}
+                      disabled={isSubmitting}
+                    >
+                      {isSubmitting ? 'Đang lưu...' : 'Lưu cập nhật trực tiếp'}
+                    </button>
                   </div>
                 </>
               )}
-
+              
               {activeModal.type === 'PRICE_SINGLE' && (
                 <>
                   <div className="modal-header border-bottom p-4">
@@ -845,11 +1501,45 @@ export default function TrangTimKiemTonKho() {
         </div>
       )}
 
+      {/* Modal sửa cấu hình & giá bán hàng loạt cho nhóm máy */}
+      <ModalSuaCauHinhVaGia
+        isOpen={Boolean(bulkEditVariant)}
+        variantGroup={bulkEditVariant}
+        filterOptions={filterOptions}
+        onClose={() => setBulkEditVariant(null)}
+        showToast={showToast}
+        onSuccess={async (data, updatedSerials, oldConfigId) => {
+          const totalInGroup = bulkEditVariant?.machines?.length || 0;
+          setBulkEditVariant(null);
+          loadFilterOptions();
+
+          let overrideQueryAfterSave = null;
+          if (
+            oldConfigId &&
+            data?.targetConfigId &&
+            query.trim().toUpperCase() === oldConfigId.trim().toUpperCase() &&
+            data.targetConfigId.trim().toUpperCase() !== oldConfigId.trim().toUpperCase() &&
+            updatedSerials.length === totalInGroup
+          ) {
+            setQuery(data.targetConfigId);
+            setDebouncedQuery(data.targetConfigId);
+            overrideQueryAfterSave = data.targetConfigId;
+          }
+
+          const focusSerial = data?.updatedSerials?.[0] || updatedSerials?.[0] || null;
+          await fetchInventory({
+            preservePosition: true,
+            focusSerial,
+            overrideQuery: overrideQueryAfterSave
+          });
+        }}
+      />
+
       {/* Sổ theo dõi & Lịch sử xuất khác */}
       <ModalSoXuatKhac
         isOpen={showExportHistory}
         onClose={() => setShowExportHistory(false)}
-        onMachineRestored={fetchInventory}
+        onMachineRestored={() => fetchInventory({ preservePosition: true })}
       />
 
     </div>

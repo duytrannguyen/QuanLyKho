@@ -177,13 +177,19 @@ public class IntakeService {
             LocalDateTime now = LocalDateTime.now();
             LocalDateTime intakeAt = now;
             if (payload.getImportDate() != null && !payload.getImportDate().trim().isEmpty()) {
+                String rawDate = payload.getImportDate().trim();
+                java.time.LocalDate parsedDate = null;
                 try {
-                    java.time.LocalDate parsedDate = java.time.LocalDate.parse(payload.getImportDate().trim());
-                    if (!parsedDate.equals(now.toLocalDate())) {
-                        intakeAt = parsedDate.atStartOfDay();
+                    parsedDate = java.time.LocalDate.parse(rawDate);
+                } catch (Exception e1) {
+                    try {
+                        parsedDate = java.time.LocalDate.parse(rawDate, java.time.format.DateTimeFormatter.ofPattern("d/M/yyyy"));
+                    } catch (Exception e2) {
+                        log.warn("Invalid importDate format: {}", payload.getImportDate());
                     }
-                } catch (Exception e) {
-                    log.warn("Invalid importDate format: {}", payload.getImportDate());
+                }
+                if (parsedDate != null && !parsedDate.equals(now.toLocalDate())) {
+                    intakeAt = parsedDate.atStartOfDay();
                 }
             }
 
@@ -200,6 +206,13 @@ public class IntakeService {
                 initialSalePrice = config.getDefaultSalePrice();
             }
 
+            String resolvedBatchId = (payload.getBatchId() != null && !payload.getBatchId().trim().isEmpty())
+                    ? payload.getBatchId().trim()
+                    : null;
+            if (resolvedBatchId != null && resolvedBatchId.length() > 50) {
+                resolvedBatchId = resolvedBatchId.substring(0, 50);
+            }
+
             ActiveInventory inventory = ActiveInventory.builder()
                     .cycleId(cycleId)
                     .serialKey(serialKey)
@@ -214,6 +227,7 @@ public class IntakeService {
                     .note(payload.getNotes())
                     .warrantyPeriod(wp)
                     .warrantyExpiry(fixedCompanyExpiry)
+                    .batchId(resolvedBatchId)
                     .build();
             inventory = activeInventoryRepo.save(inventory);
 
@@ -371,6 +385,113 @@ public class IntakeService {
     }
 
     /**
+     * Đối chiếu nhanh danh sách Serial với tồn kho hiện tại và lịch sử chu kỳ đóng.
+     */
+    @Transactional(readOnly = true)
+    public java.util.Map<String, java.util.Map<String, Object>> checkBatchSerials(List<String> rawSerials, String rawImportType) {
+        java.util.Map<String, java.util.Map<String, Object>> results = new java.util.LinkedHashMap<>();
+        if (rawSerials == null || rawSerials.isEmpty()) {
+            return results;
+        }
+
+        java.util.Set<String> uniqueKeys = new java.util.LinkedHashSet<>();
+        for (String raw : rawSerials) {
+            String key = SerialRegistry.normalizeSerialKey(raw);
+            if (key != null && !key.isEmpty()) {
+                uniqueKeys.add(key);
+            }
+        }
+        if (uniqueKeys.isEmpty()) {
+            return results;
+        }
+
+        IntakeType intakeType = IntakeType.PURCHASE;
+        if (rawImportType != null) {
+            switch (rawImportType.trim().toUpperCase()) {
+                case "MUA/NHẬP HÀNG", "MUA NHẬP HÀNG", "MUA_NHAP_HANG", "PURCHASE" -> intakeType = IntakeType.PURCHASE;
+                case "KHÁCH ĐỔI/TRẢ", "KHACH_DOI_TRA", "CUSTOMER_RETURN" -> intakeType = IntakeType.CUSTOMER_RETURN;
+                case "THU LẠI CỦA KHÁCH", "THU_LAI_CUA_KHACH", "CUSTOMER_BUYBACK", "KHÁCH BÁN LẠI" -> intakeType = IntakeType.CUSTOMER_BUYBACK;
+                case "TỒN ĐẦU KỲ", "TON_DAU_KY", "OPENING_BALANCE" -> intakeType = IntakeType.OPENING_BALANCE;
+                default -> {
+                    try { intakeType = IntakeType.valueOf(rawImportType.trim()); }
+                    catch (Exception e) { intakeType = IntakeType.PURCHASE; }
+                }
+            }
+        }
+
+        java.util.Map<String, ActiveInventory> activeMap = new java.util.HashMap<>();
+        for (ActiveInventory ai : activeInventoryRepo.findBySerialKeyIn(uniqueKeys)) {
+            if (ai.getSerialKey() != null) {
+                activeMap.put(ai.getSerialKey().toUpperCase(), ai);
+            }
+        }
+
+        java.util.Map<String, SerialRegistry> registryMap = new java.util.HashMap<>();
+        for (SerialRegistry sr : serialRegistryRepo.findBySerialKeyIn(new ArrayList<>(uniqueKeys))) {
+            if (sr.getSerialKey() != null) {
+                registryMap.put(sr.getSerialKey().toUpperCase(), sr);
+            }
+        }
+
+        java.util.Map<String, ClosedCycle> closedMap = new java.util.HashMap<>();
+        if (closedCycleRepo != null) {
+            for (ClosedCycle cc : closedCycleRepo.findBySerialKeyInOrderByClosedAtDesc(uniqueKeys)) {
+                if (cc.getSerialKey() != null) {
+                    closedMap.putIfAbsent(cc.getSerialKey().toUpperCase(), cc);
+                }
+            }
+        }
+
+        for (String key : uniqueKeys) {
+            java.util.Map<String, Object> info = new java.util.LinkedHashMap<>();
+            info.put("serialKey", key);
+
+            ActiveInventory active = activeMap.get(key);
+            if (active != null) {
+                String modelName = active.getSourceModelText();
+                if ((modelName == null || modelName.isBlank()) && active.getConfig() != null) {
+                    modelName = active.getConfig().getDisplayName();
+                }
+                String stateText = active.getState() == CycleState.READY ? "Sẵn sàng bán" : "Cần kiểm tra";
+                info.put("valid", false);
+                info.put("code", "IN_STOCK");
+                info.put("label", "Đang tồn kho");
+                info.put("note", "Đang có trong kho" + (modelName != null && !modelName.isBlank() ? ": " + modelName : "") + " (" + stateText + ")");
+                results.put(key, info);
+                continue;
+            }
+
+            SerialRegistry reg = registryMap.get(key);
+            ClosedCycle lastClosed = closedMap.get(key);
+            boolean wasClosed = (reg != null && reg.getCurrentState() == CycleState.CLOSED) || lastClosed != null;
+
+            if (wasClosed) {
+                if (intakeType == IntakeType.PURCHASE || intakeType == IntakeType.OPENING_BALANCE) {
+                    info.put("valid", false);
+                    info.put("code", "CLOSED_HISTORY");
+                    info.put("label", "Đã từng xuất/bán");
+                    info.put("note", "Máy đã xuất kho trước đó — đổi nghiệp vụ sang 'Khách đổi/trả' hoặc 'Thu lại của khách' để nhập lại");
+                } else {
+                    info.put("valid", true);
+                    info.put("code", "VALID_REIMPORT");
+                    info.put("label", "Hợp lệ (Nhập lại)");
+                    info.put("note", "Đã đối chiếu lịch sử xuất kho — hợp lệ nhập lại theo diện đổi/trả hoặc thu mua");
+                }
+                results.put(key, info);
+                continue;
+            }
+
+            info.put("valid", true);
+            info.put("code", "VALID_NEW");
+            info.put("label", "Hợp lệ");
+            info.put("note", "Chưa có trong kho — sẵn sàng nhập mới");
+            results.put(key, info);
+        }
+
+        return results;
+    }
+
+    /**
      * Nhập lô nhiều máy cùng cấu hình.
      * Mỗi máy chạy trong một transaction độc lập (REQUIRES_NEW) để 1 serial lỗi không làm hỏng các máy khác.
      */
@@ -420,6 +541,9 @@ public class IntakeService {
                         .importDate(singleReq.getImportDate())
                         .warrantyPeriod(singleReq.getWarrantyPeriod())
                         .warrantyExpiry(singleReq.getWarrantyExpiry())
+                        .batchId((singleReq.getBatchId() != null && !singleReq.getBatchId().trim().isEmpty())
+                                ? singleReq.getBatchId().trim()
+                                : batchRequestId)
                         .build();
 
                 String subRequestId = batchRequestId + "-" + rawSerial.trim();

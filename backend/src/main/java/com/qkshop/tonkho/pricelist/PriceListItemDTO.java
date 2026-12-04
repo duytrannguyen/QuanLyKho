@@ -23,6 +23,7 @@ public class PriceListItemDTO {
     private String ramCode;               // Ví dụ: 16 GB DDR5 5600
     private String ssdCode;               // Ví dụ: 512 GB
     private String screenSpec;            // Ví dụ: 14" FHD
+    private String touchFlag;             // YES / NO
     private String weightKg;
     private String warrantyText;
 

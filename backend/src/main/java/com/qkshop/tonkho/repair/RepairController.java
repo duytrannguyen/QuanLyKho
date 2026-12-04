@@ -18,8 +18,9 @@ public class RepairController {
     @GetMapping
     @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN') or hasAnyAuthority('SERVICE_VIEW', 'SERVICE_REPAIR')")
     public ResponseEntity<ApiResponse<List<RepairOrder>>> getOrders(
-            @RequestParam(required = false) String keyword) {
-        List<RepairOrder> orders = repairOrderService.getAllOrders(keyword);
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String intakeWarrantyType) {
+        List<RepairOrder> orders = repairOrderService.getAllOrders(keyword, intakeWarrantyType);
         return ResponseEntity.ok(ApiResponse.okWithMessage("Lấy danh sách đơn dịch vụ sửa chữa thành công", orders));
     }
 
@@ -58,19 +59,31 @@ public class RepairController {
 
     @GetMapping("/by-serial")
     public ResponseEntity<ApiResponse<List<RepairOrder>>> getOrdersBySerial(
-            @RequestParam(required = false, defaultValue = "") String serial) {
-        if (serial == null || serial.trim().isEmpty()) {
-            return ResponseEntity.ok(ApiResponse.okWithMessage("Lịch sử sửa chữa theo serial", java.util.Collections.emptyList()));
+            @RequestParam(required = false, defaultValue = "") String serial,
+            @RequestParam(required = false, defaultValue = "") String orderCode) {
+        if ((serial == null || serial.trim().isEmpty()) && (orderCode == null || orderCode.trim().isEmpty())) {
+            return ResponseEntity.ok(ApiResponse.okWithMessage("Lịch sử sửa chữa thiết bị", java.util.Collections.emptyList()));
         }
-        List<RepairOrder> orders = repairOrderService.getOrdersBySerial(serial.trim());
-        return ResponseEntity.ok(ApiResponse.okWithMessage("Lịch sử sửa chữa theo serial", orders));
+        List<RepairOrder> orders = repairOrderService.getOrdersBySerialOrSourceOrder(serial, orderCode);
+        return ResponseEntity.ok(ApiResponse.okWithMessage("Lịch sử sửa chữa thiết bị", orders));
     }
 
     @GetMapping("/check-warranty-eligibility")
     public ResponseEntity<ApiResponse<Map<String, Object>>> checkWarrantyEligibility(
             @RequestParam(required = false, defaultValue = "") String serial,
-            @RequestParam(required = false, defaultValue = "") String phone) {
-        Map<String, Object> result = repairOrderService.checkWarrantyEligibility(serial, phone);
+            @RequestParam(required = false, defaultValue = "") String phone,
+            @RequestParam(required = false, defaultValue = "") String intakeDate,
+            @RequestParam(required = false, defaultValue = "") String orderCode) {
+        java.time.LocalDate parsedIntakeDate = null;
+        if (intakeDate != null && !intakeDate.trim().isEmpty()) {
+            try {
+                String cleanDate = intakeDate.trim();
+                parsedIntakeDate = cleanDate.length() >= 10
+                        ? java.time.LocalDate.parse(cleanDate.substring(0, 10))
+                        : java.time.LocalDate.parse(cleanDate);
+            } catch (Exception ignored) {}
+        }
+        Map<String, Object> result = repairOrderService.checkWarrantyEligibility(serial, phone, parsedIntakeDate, orderCode);
         return ResponseEntity.ok(ApiResponse.okWithMessage("Kiểm tra tính hợp lệ bảo hành máy", result));
     }
 

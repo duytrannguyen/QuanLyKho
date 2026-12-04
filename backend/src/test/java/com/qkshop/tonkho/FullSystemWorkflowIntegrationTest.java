@@ -942,7 +942,8 @@ class FullSystemWorkflowIntegrationTest {
         RepairOrder createdOrder = repairOrderService.createRepairOrder(repairPayload);
         assertNotNull(createdOrder.getId());
         assertEquals(5, partRepository.findBySku(thermalPaste.getSku()).orElseThrow().getQuantity());
-        assertNotNull(createdOrder.getItems().get(0).getWarrantyExpiry());
+        assertNull(createdOrder.getItems().get(0).getWarrantyExpiry(),
+                "Đơn mới tiếp nhận (trạng thái 1 - RECEIVED) chưa bắt đầu tính hạn bảo hành");
 
         // Test cập nhật từ Modal Sửa Đơn Sửa Chữa với quyền SERVICE_REPAIR:
         // Chuyển gói bảo hành sang "Từ chối bảo hành" và truyền warrantyExpiry = "" -> hạn bảo hành phải về null!

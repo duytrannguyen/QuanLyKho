@@ -151,6 +151,11 @@ export const MachineCandidatesTable = ({ candidates, onSelectCandidate, onClear 
                     {m.cpuCode && <span className="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle px-2 py-1">{m.cpuCode}</span>}
                     {m.ram && <span className="badge bg-info bg-opacity-10 text-info border border-info-subtle px-2 py-1">RAM {m.ram}</span>}
                     {m.ssd && <span className="badge bg-secondary bg-opacity-10 text-secondary border border-secondary-subtle px-2 py-1">SSD {m.ssd}</span>}
+                    {m.touchFlag && (
+                      <span className={`badge px-2 py-1 border ${m.touchFlag === 'YES' ? 'bg-info bg-opacity-10 text-info border-info-subtle' : 'bg-light text-secondary'}`}>
+                        {m.touchFlag === 'YES' ? 'Cảm ứng' : 'Không cảm ứng'}
+                      </span>
+                    )}
                   </div>
                 </td>
                 

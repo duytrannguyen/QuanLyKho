@@ -1,0 +1,78 @@
+{
+  "snapshotId": "QKSHOP-20261201",
+  "asofDate": "2026-12-01",
+  "runActor": "MIGRATION_AGENT_20261201",
+  "sourceFiles": {
+    "xlsx": {
+      "path": "data/QKShop_DuLieu_KeThua_20261201.xlsx",
+      "sha256": "D9AD284505615ABA9ED419768F93912C1189B4DA38CED813EF9F88CEB77DF146"
+    },
+    "docx": {
+      "path": "data/QKShop_SoTay_Agent_XuLyDuLieu_20261201.docx",
+      "sha256": "A454DEBB61AF9F1EA8E7F1927F1E1B5F168957A14F9BFD89B4395C28BC9CD1B8"
+    }
+  },
+  "stages": {
+    "readAndProfiled": true,
+    "normalizedAndGeneratedSql": true,
+    "preImportAssertionsPassed": true,
+    "importedPass1ExitCode": 0,
+    "importedPass1VerifiedAt": "2026-12-01T12:19:44.191Z",
+    "importedPass2ExitCode": 0,
+    "importedPass2VerifiedAt": "2026-12-01T12:19:54.622Z",
+    "idempotencyDeltaZero": true
+  },
+  "targetDatabase": "qkshop_tonkho (localhost:3306)",
+  "scopeNote": "Chi nap du lieu co trong 2 file nguon trong data/; khong sua file nguon; khong copy tu backup/seed; giu nguyen users (2) va user_permissions (74).",
+  "verifiedState": {
+    "counts": {
+      "users": 2,
+      "user_permissions": 74,
+      "system_config": 3,
+      "cat_brands": 10,
+      "cat_model_lines": 45,
+      "cat_platforms": 226,
+      "cat_variants": 293,
+      "cat_configs": 288,
+      "serial_registry": 563,
+      "active_inventory": 97,
+      "inspection_requests": 5,
+      "closed_cycles": 507,
+      "sales_orders": 793,
+      "crm_customers": 728,
+      "event_log": 605,
+      "data_issues": 54
+    },
+    "activeStates": {
+      "NEEDS_INSPECTION": 5,
+      "READY": 92
+    },
+    "serialRegistryStates": {
+      "CLOSED": 466,
+      "NEEDS_INSPECTION": 5,
+      "READY": 92
+    },
+    "closedCycleTypes": {
+      "GIFT": 5,
+      "INTERNAL": 4,
+      "OTHER": 13,
+      "SALE": 482,
+      "SUPPLIER_RETURN": 3
+    },
+    "variantApprovalStatus": {
+      "PENDING": 69,
+      "APPROVED": 224
+    },
+    "crmLinkedOrders": 774,
+    "crmUnlinkedOrders": 19,
+    "totals": {
+      "activeInventoryValueVnd": 1316000000,
+      "completedPaidNetRevenueVnd": 8998840000,
+      "completedPaidGrossRevenueVnd": 9157110000,
+      "crmTotalSpentVnd": 8935500000,
+      "crmTotalOrders": 754
+    },
+    "fullHierarchyJoinActiveCount": 97,
+    "allAssertionsPassed": true
+  }
+}

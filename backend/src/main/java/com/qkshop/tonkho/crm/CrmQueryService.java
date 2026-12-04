@@ -647,6 +647,10 @@ public class CrmQueryService {
                     ro != null ? ro.getAccessoriesReceived() : null,
                     ro != null ? ro.getPromisedDate() : null,
                     ro != null ? ro.getStatus() : null,
+                    ro != null ? com.qkshop.tonkho.repair.RepairOrderService.resolveEffectiveIntakeWarrantyType(ro) : null,
+                    ro != null ? ro.getWarrantyClassificationNote() : null,
+                    ro != null ? ro.getMachineWarrantyExpiry() : null,
+                    ro != null ? ro.getSourceOrderCode() : null,
                     fallbackSalesperson,
                     detailItems));
         }
@@ -1014,8 +1018,9 @@ public class CrmQueryService {
         long within30Days = orderRepo.countExpiredWithin30Days(thirtyDaysAgo);
         long oneToThreeMonths = orderRepo.countExpired1To3Months(thirtyDaysAgo, threeMonthsAgo);
         long overThreeMonths = orderRepo.countExpiredOver3Months(threeMonthsAgo);
+        long repairedCount = orderRepo.countRepairedExpiredWarranty();
 
-        ExpiredWarrantySummary res = new ExpiredWarrantySummary(total, within30Days, oneToThreeMonths, overThreeMonths);
+        ExpiredWarrantySummary res = new ExpiredWarrantySummary(total, within30Days, oneToThreeMonths, overThreeMonths, repairedCount);
         expiredSummaryCache = new CachedData<>(res, System.currentTimeMillis() + 15_000);
         return res;
     }
@@ -1035,9 +1040,16 @@ public class CrmQueryService {
     @Transactional(readOnly = true)
     public PageResult<ExpiredWarrantyOrderItem> searchExpiredWarrantyOrders(
             String keyword, String brand, String range, int page, int size) {
+        return searchExpiredWarrantyOrders(keyword, brand, range, "", page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<ExpiredWarrantyOrderItem> searchExpiredWarrantyOrders(
+            String keyword, String brand, String range, String repairFilter, int page, int size) {
         String kw = normalizeKeyword(keyword);
         String b = brand == null ? "" : brand.trim();
         String r = range == null ? "" : range.trim().toUpperCase(Locale.ROOT);
+        String rf = repairFilter == null ? "" : repairFilter.trim().toUpperCase(Locale.ROOT);
 
         LocalDate today = LocalDate.now();
         LocalDate thirtyDaysAgo = today.minusDays(30);
@@ -1045,19 +1057,168 @@ public class CrmQueryService {
         LocalDate sixMonthsAgo = today.minusMonths(6);
 
         PageRequest pageable = PageRequest.of(Math.max(page, 0), clampSize(size));
-        Page<SalesOrder> result = orderRepo.findExpiredWarrantyOrders(kw, b, r, thirtyDaysAgo, threeMonthsAgo, sixMonthsAgo, pageable);
+        Page<SalesOrder> result = orderRepo.findExpiredWarrantyOrders(kw, b, r, rf, thirtyDaysAgo, threeMonthsAgo, sixMonthsAgo, pageable);
 
         MachineRepurchaseBatchContext batchCtx = buildBatchContext(result.getContent());
+        RepairHistoryBatchContext repairCtx = buildRepairHistoryBatchContext(result.getContent());
         List<ExpiredWarrantyOrderItem> items = result.getContent().stream()
-                .map(s -> mapToExpiredWarrantyOrderItem(s, today, batchCtx))
+                .map(s -> mapToExpiredWarrantyOrderItem(s, today, batchCtx, repairCtx))
                 .toList();
 
         return new PageResult<>(items, result.getTotalElements(), result.getTotalPages(), result.getNumber(), result.getSize());
     }
 
-    private ExpiredWarrantyOrderItem mapToExpiredWarrantyOrderItem(SalesOrder s, LocalDate today, MachineRepurchaseBatchContext ctx) {
+    private record RepairHistoryStats(
+            int repairCount,
+            int inWarrantyRepairCount,
+            int outOfWarrantyRepairCount,
+            int serviceMachineRepairCount,
+            LocalDateTime lastRepairDate,
+            String lastRepairOrderCode,
+            String lastRepairStatus,
+            String lastIntakeWarrantyType,
+            String lastClassificationNote
+    ) {
+        static RepairHistoryStats empty() {
+            return new RepairHistoryStats(0, 0, 0, 0, null, null, null, null, null);
+        }
+    }
+
+    private record RepairHistoryBatchContext(
+            Map<String, List<RepairOrder>> byUpperSerial,
+            Map<String, List<RepairOrder>> byUpperOrderCode
+    ) {
+        static RepairHistoryBatchContext empty() {
+            return new RepairHistoryBatchContext(Collections.emptyMap(), Collections.emptyMap());
+        }
+    }
+
+    private RepairHistoryBatchContext buildRepairHistoryBatchContext(Collection<SalesOrder> orders) {
+        if (orders == null || orders.isEmpty() || repairOrderRepo == null) {
+            return RepairHistoryBatchContext.empty();
+        }
+        Set<String> upperSerials = new LinkedHashSet<>();
+        Set<String> upperOrderCodes = new LinkedHashSet<>();
+
+        for (SalesOrder o : orders) {
+            if (o.getSerialKeys() != null && !o.getSerialKeys().isBlank()) {
+                for (String token : o.getSerialKeys().split("[,;|]")) {
+                    String s = token.trim().toUpperCase(Locale.ROOT);
+                    if (!s.isEmpty()) upperSerials.add(s);
+                }
+            }
+            if (o.getTransactionId() != null && !o.getTransactionId().isBlank()) {
+                upperOrderCodes.add(o.getTransactionId().trim().toUpperCase(Locale.ROOT));
+            }
+            if (o.getMatchedCycleId() != null && !o.getMatchedCycleId().isBlank()) {
+                String c = o.getMatchedCycleId().trim().toUpperCase(Locale.ROOT);
+                upperOrderCodes.add(c);
+                if (c.startsWith("CYC-")) upperOrderCodes.add(c.substring(4));
+                else upperOrderCodes.add("CYC-" + c);
+            }
+        }
+
+        if (upperSerials.isEmpty() && upperOrderCodes.isEmpty()) {
+            return RepairHistoryBatchContext.empty();
+        }
+
+        List<RepairOrder> repairs = repairOrderRepo.findRepairHistoryBatch(
+                !upperSerials.isEmpty(),
+                upperSerials.isEmpty() ? List.of("__NONE__") : upperSerials,
+                !upperOrderCodes.isEmpty(),
+                upperOrderCodes.isEmpty() ? List.of("__NONE__") : upperOrderCodes);
+
+        Map<String, List<RepairOrder>> bySerial = new HashMap<>();
+        Map<String, List<RepairOrder>> byCode = new HashMap<>();
+        for (RepairOrder ro : repairs) {
+            if (ro.getStatus() != null && "CANCELLED".equalsIgnoreCase(ro.getStatus())) {
+                continue;
+            }
+            if (ro.getDeviceSerial() != null && !ro.getDeviceSerial().isBlank()) {
+                bySerial.computeIfAbsent(ro.getDeviceSerial().trim().toUpperCase(Locale.ROOT), k -> new ArrayList<>()).add(ro);
+            }
+            if (ro.getSourceOrderCode() != null && !ro.getSourceOrderCode().isBlank()) {
+                byCode.computeIfAbsent(ro.getSourceOrderCode().trim().toUpperCase(Locale.ROOT), k -> new ArrayList<>()).add(ro);
+            }
+        }
+        return new RepairHistoryBatchContext(bySerial, byCode);
+    }
+
+    private RepairHistoryStats resolveRepairStatsForOrder(SalesOrder s, RepairHistoryBatchContext repairCtx) {
+        if (s == null || repairCtx == null) return RepairHistoryStats.empty();
+        Map<Long, RepairOrder> uniqueRepairs = new LinkedHashMap<>();
+
+        if (s.getSerialKeys() != null && !s.getSerialKeys().isBlank()) {
+            for (String token : s.getSerialKeys().split("[,;|]")) {
+                String key = token.trim().toUpperCase(Locale.ROOT);
+                if (!key.isEmpty()) {
+                    for (RepairOrder ro : repairCtx.byUpperSerial().getOrDefault(key, Collections.emptyList())) {
+                        uniqueRepairs.putIfAbsent(ro.getId(), ro);
+                    }
+                }
+            }
+        }
+        if (s.getTransactionId() != null && !s.getTransactionId().isBlank()) {
+            String txnKey = s.getTransactionId().trim().toUpperCase(Locale.ROOT);
+            for (RepairOrder ro : repairCtx.byUpperOrderCode().getOrDefault(txnKey, Collections.emptyList())) {
+                uniqueRepairs.putIfAbsent(ro.getId(), ro);
+            }
+        }
+        if (s.getMatchedCycleId() != null && !s.getMatchedCycleId().isBlank()) {
+            String cKey = s.getMatchedCycleId().trim().toUpperCase(Locale.ROOT);
+            for (RepairOrder ro : repairCtx.byUpperOrderCode().getOrDefault(cKey, Collections.emptyList())) {
+                uniqueRepairs.putIfAbsent(ro.getId(), ro);
+            }
+            String altKey = cKey.startsWith("CYC-") ? cKey.substring(4) : "CYC-" + cKey;
+            for (RepairOrder ro : repairCtx.byUpperOrderCode().getOrDefault(altKey, Collections.emptyList())) {
+                uniqueRepairs.putIfAbsent(ro.getId(), ro);
+            }
+        }
+
+        if (uniqueRepairs.isEmpty()) {
+            return RepairHistoryStats.empty();
+        }
+
+        List<RepairOrder> sorted = new ArrayList<>(uniqueRepairs.values());
+        sorted.sort(Comparator.comparing(
+                (RepairOrder r) -> r.getCreatedDate() != null ? r.getCreatedDate() : LocalDateTime.MIN,
+                Comparator.reverseOrder()).thenComparing(
+                r -> r.getId() != null ? r.getId() : 0L, Comparator.reverseOrder()));
+
+        int inWarranty = 0;
+        int outOfWarranty = 0;
+        int serviceMachine = 0;
+        for (RepairOrder ro : sorted) {
+            String effType = com.qkshop.tonkho.repair.RepairOrderService.resolveEffectiveIntakeWarrantyType(ro);
+            if (RepairOrder.WARRANTY_TYPE_IN_WARRANTY.equals(effType)) {
+                inWarranty++;
+            } else if (RepairOrder.WARRANTY_TYPE_SERVICE_MACHINE.equals(effType)) {
+                serviceMachine++;
+            } else {
+                outOfWarranty++;
+            }
+        }
+        RepairOrder latest = sorted.get(0);
+        return new RepairHistoryStats(
+                sorted.size(),
+                inWarranty,
+                outOfWarranty,
+                serviceMachine,
+                latest.getCreatedDate(),
+                latest.getOrderCode(),
+                latest.getStatus(),
+                com.qkshop.tonkho.repair.RepairOrderService.resolveEffectiveIntakeWarrantyType(latest),
+                latest.getWarrantyClassificationNote());
+    }
+
+    private ExpiredWarrantyOrderItem mapToExpiredWarrantyOrderItem(
+            SalesOrder s,
+            LocalDate today,
+            MachineRepurchaseBatchContext ctx,
+            RepairHistoryBatchContext repairCtx) {
         long days = s.getWarrantyExpiry() != null ? java.time.temporal.ChronoUnit.DAYS.between(s.getWarrantyExpiry(), today) : 0;
         boolean isVoided = isMachineRepurchased(s, ctx);
+        RepairHistoryStats rStats = resolveRepairStatsForOrder(s, repairCtx);
         return new ExpiredWarrantyOrderItem(
                 s.getId(),
                 s.getTransactionId(),
@@ -1078,23 +1239,40 @@ public class CrmQueryService {
                 s.getOrderStatus(),
                 s.getCareStatus(),
                 s.getLastCareDate(),
-                isVoided
+                isVoided,
+                rStats.repairCount(),
+                rStats.inWarrantyRepairCount(),
+                rStats.outOfWarrantyRepairCount(),
+                rStats.serviceMachineRepairCount(),
+                rStats.lastRepairDate(),
+                rStats.lastRepairOrderCode(),
+                rStats.lastRepairStatus(),
+                rStats.lastIntakeWarrantyType(),
+                rStats.lastClassificationNote()
         );
     }
 
     @Transactional(readOnly = true)
     public org.springframework.core.io.ByteArrayResource generateExpiredWarrantyExcel(
             String keyword, String brand, String range) {
+        return generateExpiredWarrantyExcel(keyword, brand, range, "");
+    }
+
+    @Transactional(readOnly = true)
+    public org.springframework.core.io.ByteArrayResource generateExpiredWarrantyExcel(
+            String keyword, String brand, String range, String repairFilter) {
         String kw = normalizeKeyword(keyword);
         String b = brand == null ? "" : brand.trim();
         String r = range == null ? "" : range.trim().toUpperCase(Locale.ROOT);
+        String rf = repairFilter == null ? "" : repairFilter.trim().toUpperCase(Locale.ROOT);
 
         LocalDate today = LocalDate.now();
         LocalDate thirtyDaysAgo = today.minusDays(30);
         LocalDate threeMonthsAgo = today.minusMonths(3);
         LocalDate sixMonthsAgo = today.minusMonths(6);
 
-        List<SalesOrder> orders = orderRepo.findAllExpiredWarrantyOrders(kw, b, r, thirtyDaysAgo, threeMonthsAgo, sixMonthsAgo);
+        List<SalesOrder> orders = orderRepo.findAllExpiredWarrantyOrders(kw, b, r, rf, thirtyDaysAgo, threeMonthsAgo, sixMonthsAgo);
+        RepairHistoryBatchContext repairCtx = buildRepairHistoryBatchContext(orders);
 
         try (org.apache.poi.xssf.usermodel.XSSFWorkbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
              java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
@@ -1113,7 +1291,8 @@ public class CrmQueryService {
             String[] headers = {
                     "STT", "Mã đơn hàng", "Ngày mua", "Tên khách hàng", "Số điện thoại",
                     "Tên thiết bị / Laptop", "Hãng", "Số Serial", "Cấu hình", "Hạn BH gốc",
-                    "Ngày hết hạn BH", "Số ngày quá hạn", "Doanh thu (VNĐ)", "Nhân viên bán", "Trạng thái CSKH"
+                    "Ngày hết hạn BH", "Số ngày quá hạn", "Doanh thu (VNĐ)", "Nhân viên bán", "Trạng thái CSKH",
+                    "Số lần sửa chữa", "Lần sửa gần nhất", "Phân loại tiếp nhận gần nhất"
             };
 
             org.apache.poi.ss.usermodel.Row headerRow = sheet.createRow(0);
@@ -1129,6 +1308,7 @@ public class CrmQueryService {
             int rowIdx = 1;
             for (SalesOrder s : orders) {
                 long days = s.getWarrantyExpiry() != null ? java.time.temporal.ChronoUnit.DAYS.between(s.getWarrantyExpiry(), today) : 0;
+                RepairHistoryStats rStats = resolveRepairStatsForOrder(s, repairCtx);
                 org.apache.poi.ss.usermodel.Row row = sheet.createRow(rowIdx++);
                 row.createCell(0).setCellValue(rowIdx - 1);
                 row.createCell(1).setCellValue(s.getTransactionId() != null ? s.getTransactionId() : "");
@@ -1145,6 +1325,17 @@ public class CrmQueryService {
                 row.createCell(12).setCellValue(s.getNetRevenue() != null ? s.getNetRevenue().doubleValue() : 0.0);
                 row.createCell(13).setCellValue(s.getSalesperson() != null ? s.getSalesperson() : "");
                 row.createCell(14).setCellValue(s.getCareStatus() != null ? s.getCareStatus() : "Chưa chăm sóc");
+                row.createCell(15).setCellValue(rStats.repairCount());
+                row.createCell(16).setCellValue(rStats.lastRepairDate() != null
+                        ? (rStats.lastRepairOrderCode() + " (" + rStats.lastRepairDate().format(df) + ")")
+                        : "");
+                row.createCell(17).setCellValue(rStats.lastIntakeWarrantyType() != null
+                        ? (RepairOrder.WARRANTY_TYPE_IN_WARRANTY.equals(rStats.lastIntakeWarrantyType())
+                            ? "Còn hạn bảo hành"
+                            : (RepairOrder.WARRANTY_TYPE_SERVICE_MACHINE.equals(rStats.lastIntakeWarrantyType())
+                                ? "Máy làm dịch vụ"
+                                : "Hết hạn bảo hành"))
+                        : "");
             }
 
             for (int i = 0; i < headers.length; i++) {

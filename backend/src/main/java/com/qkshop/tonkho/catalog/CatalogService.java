@@ -23,6 +23,16 @@ public class CatalogService {
 
     private static final java.util.regex.Pattern CLEAN_MODEL_PATTERN =
             java.util.regex.Pattern.compile("(?i) (core|ryzen|ram|ssd|intel|amd|/|- \\d{4})");
+    private static final java.util.regex.Pattern INTEL_CORE_PATTERN =
+            java.util.regex.Pattern.compile("(?i)^(?:intel(?:\\(r\\)|®)?\\s+)?core(?:\\(tm\\)|™)?\\s*(.*)$");
+    private static final java.util.regex.Pattern CORE_I_SERIES_PATTERN =
+            java.util.regex.Pattern.compile("(?i)^i([3579])(?:\\s*-\\s*|\\s+)?(.*)$");
+    private static final java.util.regex.Pattern CORE_ULTRA_PATTERN =
+            java.util.regex.Pattern.compile("(?i)^ultra\\s*(.*)$");
+    private static final java.util.regex.Pattern AMD_RYZEN_PATTERN =
+            java.util.regex.Pattern.compile("(?i)^(?:amd\\s+)?ryzen(?:\\(tm\\)|™)?\\s*(.*)$");
+    private static final java.util.regex.Pattern RYZEN_TIER_PATTERN =
+            java.util.regex.Pattern.compile("(?i)^([3579])(.*)$");
 
     private final BrandRepository brandRepo;
     private final ModelLineRepository modelLineRepo;
@@ -81,10 +91,107 @@ public class CatalogService {
         return displayName;
     }
 
-    private String appendTouch(String base, String touchStr) {
-        if (touchStr == null || touchStr.trim().isEmpty()) return base;
+    /**
+     * Trả về nhãn hiển thị trạng thái cảm ứng thống nhất.
+     */
+    public static String formatTouchLabel(String touchFlag) {
+        return "YES".equalsIgnoreCase(touchFlag) ? "Cảm ứng" : "Không cảm ứng";
+    }
+
+    /**
+     * Đảm bảo chuỗi tên cấu hình luôn hiển thị rõ thông số "Cảm ứng" hoặc "Không cảm ứng"
+     * (kể cả với các bản ghi cũ chưa lưu nhãn này trong displayName).
+     */
+    public static String ensureTouchInDisplayName(SalesConfig cfg) {
+        if (cfg == null) {
+            return null;
+        }
+        VariantV2 variant = cfg.getVariant();
+        if (variant == null) {
+            return cfg.getDisplayName();
+        }
+        return ensureTouchInDisplayName(
+                cfg.getDisplayName(),
+                variant.getTouchFlag(),
+                variant.getScreenSize(),
+                cfg.getRamCode(),
+                cfg.getSsdCode()
+        );
+    }
+
+    public static String ensureTouchInDisplayName(
+            String displayName,
+            String touchFlag,
+            String screenSize,
+            String ramCode,
+            String ssdCode) {
+        if (displayName == null || displayName.isBlank() || touchFlag == null || touchFlag.isBlank()) {
+            return displayName;
+        }
+        if (displayName.toLowerCase().replaceAll("\\s+", "").contains("cảmứng")) {
+            return displayName;
+        }
+
+        String touchLabel = formatTouchLabel(touchFlag);
+        String[] rawParts = displayName.split("\\s*\\|\\s*");
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        for (String p : rawParts) {
+            String trimmed = p.trim();
+            if (!trimmed.isEmpty()) {
+                parts.add(trimmed);
+            }
+        }
+        if (parts.isEmpty()) {
+            return touchLabel;
+        }
+
+        int insertIndex = parts.size();
+        String[] anchors = {screenSize, ramCode, ssdCode};
+        for (String anchor : anchors) {
+            if (anchor == null || anchor.isBlank()) continue;
+            String normAnchor = anchor.trim().toLowerCase().replaceAll("\\s+", "");
+            for (int i = 0; i < parts.size(); i++) {
+                String normPart = parts.get(i).toLowerCase().replaceAll("\\s+", "");
+                if (normPart.equals(normAnchor)) {
+                    insertIndex = Math.min(insertIndex, i);
+                    break;
+                }
+            }
+            if (insertIndex < parts.size()) {
+                break;
+            }
+        }
+        parts.add(insertIndex, touchLabel);
+        return String.join(" | ", parts);
+    }
+
+    private String appendTouchLabel(String base, String touchFlag) {
+        if (base == null) base = "";
         if (base.toLowerCase().replaceAll("\\s+", "").contains("cảmứng")) return base;
-        return base + touchStr;
+        String touchLabel = formatTouchLabel(touchFlag);
+        return base.isEmpty() ? touchLabel : base + " | " + touchLabel;
+    }
+
+    private String buildVariantDisplayName(String platformDisplayName, String cpu, String gpu, String touchFlag, String screenSize) {
+        String variantName = platformDisplayName != null ? platformDisplayName : "";
+        variantName = appendConfigPart(variantName, cpu);
+        variantName = appendConfigPart(variantName, gpu);
+        variantName = appendTouchLabel(variantName, touchFlag);
+        variantName = appendConfigPart(variantName, screenSize);
+        if (variantName.length() > 300) {
+            variantName = variantName.substring(0, 300);
+        }
+        return variantName;
+    }
+
+    private String buildConfigDisplayName(String variantName, String ram, String ssd) {
+        String displayName = variantName != null ? variantName : "";
+        displayName = appendConfigPart(displayName, ram);
+        displayName = appendConfigPart(displayName, ssd);
+        if (displayName.length() > 300) {
+            displayName = displayName.substring(0, 300);
+        }
+        return displayName;
     }
 
     /**
@@ -125,17 +232,55 @@ public class CatalogService {
     }
 
     /**
+     * Chuẩn hóa chuỗi phân khúc đầu vào thành enum SegmentCode.
+     */
+    public SegmentCode parseSegmentCode(String segmentStr) {
+        if (segmentStr == null || segmentStr.trim().isEmpty()) {
+            return SegmentCode.OFFICE;
+        }
+        String segStr = segmentStr.trim().toUpperCase();
+        if (segStr.contains("VĂN PHÒNG") || segStr.equals("OFFICE")) return SegmentCode.OFFICE;
+        if (segStr.contains("GAMING")) return SegmentCode.GAMING;
+        if (segStr.contains("MÁY TRẠM") || segStr.contains("WORKSTATION") || segStr.contains("ĐỒ HỌA")) return SegmentCode.WORKSTATION;
+        if (segStr.contains("MACBOOK")) return SegmentCode.MACBOOK;
+        if (segStr.contains("CHƯA PHÂN LOẠI") || segStr.equals("UNCLASSIFIED")) return SegmentCode.UNCLASSIFIED;
+        try {
+            return SegmentCode.valueOf(segStr);
+        } catch (Exception e) {
+            return SegmentCode.OFFICE;
+        }
+    }
+
+    /**
      * Tìm hoặc tạo dòng máy (Model Line).
      */
     @Transactional
     public ModelLine findOrCreateModelLine(Brand brand, String modelLineName, SegmentCode segmentCode) {
+        return findOrCreateModelLine(brand, modelLineName, segmentCode, false);
+    }
+
+    /**
+     * Tìm hoặc tạo dòng máy (Model Line), cho phép cập nhật phân khúc khi người dùng chủ động chỉnh sửa.
+     */
+    @Transactional
+    public ModelLine findOrCreateModelLine(Brand brand, String modelLineName, SegmentCode segmentCode, boolean overrideExistingSegment) {
         if (modelLineName == null || modelLineName.isBlank()) modelLineName = "Chưa phân loại";
         if (segmentCode == null) segmentCode = SegmentCode.UNCLASSIFIED;
         String key = (brand.getBrandKey() + "-" + modelLineName).trim().toUpperCase().replaceAll("\\s+", "");
         if (key.length() > 200) key = key.substring(0, 200);
         Optional<ModelLine> existing = modelLineRepo.findByModelLineKey(key);
         if (existing.isPresent()) {
-            return existing.get();
+            ModelLine ml = existing.get();
+            boolean shouldUpgradeFromUnclassified = (ml.getSegmentCode() == null || ml.getSegmentCode() == SegmentCode.UNCLASSIFIED)
+                    && segmentCode != SegmentCode.UNCLASSIFIED;
+            boolean shouldOverride = overrideExistingSegment
+                    && segmentCode != SegmentCode.UNCLASSIFIED
+                    && ml.getSegmentCode() != segmentCode;
+            if (shouldUpgradeFromUnclassified || shouldOverride) {
+                ml.setSegmentCode(segmentCode);
+                return modelLineRepo.save(ml);
+            }
+            return ml;
         }
 
         String safeModelLineName = modelLineName.trim();
@@ -157,18 +302,43 @@ public class CatalogService {
     @Transactional
     public Platform findOrCreatePlatform(ModelLine modelLine, String platformCode) {
         if (platformCode == null || platformCode.isBlank()) platformCode = "Laptop";
-        String key = (modelLine.getModelLineKey() + "-" + platformCode).trim().toUpperCase().replaceAll("\\s+", "");
+        String safePlatformCode = cleanModelString(platformCode);
+        if (safePlatformCode.isBlank()) safePlatformCode = "Laptop";
+        if (safePlatformCode.length() > 100) safePlatformCode = safePlatformCode.substring(0, 100);
+
+        String key = (modelLine.getModelLineKey() + "-" + safePlatformCode).trim().toUpperCase().replaceAll("\\s+", "");
         if (key.length() > 100) key = key.substring(0, 100);
         Optional<Platform> existing = platformRepo.findByPlatformKey(key);
         if (existing.isPresent()) {
             return existing.get();
         }
 
-        String safePlatformCode = cleanModelString(platformCode);
-        if (safePlatformCode.isBlank()) safePlatformCode = "Laptop";
-        if (safePlatformCode.length() > 100) safePlatformCode = safePlatformCode.substring(0, 100);
-
+        // Khớp ngược nếu người dùng nhập kèm tên Hãng ở đầu Model (VD: "Dell Latitude 7440" vs "Latitude 7440")
+        String brandName = modelLine.getBrand() != null && modelLine.getBrand().getBrandName() != null
+                ? modelLine.getBrand().getBrandName().trim() : "";
         String displayName = buildPlatformDisplayName(modelLine.getBrand(), modelLine, safePlatformCode);
+
+        if (!brandName.isEmpty()) {
+            String stripped = safePlatformCode.replaceFirst("(?i)^" + java.util.regex.Pattern.quote(brandName) + "\\s+", "").trim();
+            if (!stripped.isEmpty() && !stripped.equalsIgnoreCase(safePlatformCode)) {
+                String strippedKey = (modelLine.getModelLineKey() + "-" + stripped).trim().toUpperCase().replaceAll("\\s+", "");
+                if (strippedKey.length() > 100) strippedKey = strippedKey.substring(0, 100);
+                Optional<Platform> strippedExisting = platformRepo.findByPlatformKey(strippedKey);
+                if (strippedExisting.isPresent()) {
+                    return strippedExisting.get();
+                }
+            }
+        }
+
+        if (modelLine.getModelLineId() != null) {
+            String normTargetDisplay = displayName.trim().replaceAll("\\s+", " ");
+            for (Platform p : platformRepo.findByModelLine_ModelLineIdAndActiveTrue(modelLine.getModelLineId())) {
+                String pDisplay = p.getDisplayName() != null ? p.getDisplayName().trim().replaceAll("\\s+", " ") : "";
+                if (pDisplay.equalsIgnoreCase(normTargetDisplay)) {
+                    return p;
+                }
+            }
+        }
 
         Platform newPlatform = Platform.builder()
                 .platformId("PF-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 4))
@@ -181,15 +351,85 @@ public class CatalogService {
     }
 
     /**
+     * Chuẩn hóa tên chip CPU:
+     * - Gộp "Intel Core ..." và "Core ..." thành một chuẩn duy nhất "Intel Core ...".
+     * - Gộp "AMD Ryzen ..." và "Ryzen ..." thành một chuẩn duy nhất "AMD Ryzen ...".
+     */
+    public String normalizeCpuCode(String rawCpu) {
+        if (rawCpu == null) return "";
+        String cleaned = rawCpu.trim().replaceAll("\\s+", " ");
+        if (cleaned.isEmpty() || "N/A".equalsIgnoreCase(cleaned) || "NA".equalsIgnoreCase(cleaned)) {
+            return "";
+        }
+
+        java.util.regex.Matcher coreMatcher = INTEL_CORE_PATTERN.matcher(cleaned);
+        if (coreMatcher.matches()) {
+            String rest = coreMatcher.group(1) != null ? coreMatcher.group(1).trim() : "";
+            if (rest.isEmpty()) {
+                return "Intel Core";
+            }
+
+            java.util.regex.Matcher iMatcher = CORE_I_SERIES_PATTERN.matcher(rest);
+            if (iMatcher.matches()) {
+                String tier = iMatcher.group(1);
+                String model = iMatcher.group(2) != null ? iMatcher.group(2).trim() : "";
+                return model.isEmpty() ? ("Intel Core i" + tier) : ("Intel Core i" + tier + "-" + model);
+            }
+
+            java.util.regex.Matcher ultraMatcher = CORE_ULTRA_PATTERN.matcher(rest);
+            if (ultraMatcher.matches()) {
+                String suffix = ultraMatcher.group(1) != null ? ultraMatcher.group(1).trim() : "";
+                return suffix.isEmpty() ? "Intel Core Ultra" : "Intel Core Ultra " + suffix;
+            }
+
+            return "Intel Core " + rest;
+        }
+
+        java.util.regex.Matcher ryzenMatcher = AMD_RYZEN_PATTERN.matcher(cleaned);
+        if (ryzenMatcher.matches()) {
+            String rest = ryzenMatcher.group(1) != null ? ryzenMatcher.group(1).trim() : "";
+            if (rest.isEmpty()) {
+                return "AMD Ryzen";
+            }
+            java.util.regex.Matcher tierMatcher = RYZEN_TIER_PATTERN.matcher(rest);
+            if (tierMatcher.matches()) {
+                String tier = tierMatcher.group(1);
+                String model = tierMatcher.group(2) != null ? tierMatcher.group(2).trim() : "";
+                if (model.isEmpty()) {
+                    return "AMD Ryzen " + tier;
+                }
+                if (model.startsWith("-")) {
+                    return "AMD Ryzen " + tier + model;
+                }
+                return "AMD Ryzen " + tier + " " + model;
+            }
+            return "AMD Ryzen " + rest;
+        }
+
+        return cleaned;
+    }
+
+    private String normalizeForCompare(String raw) {
+        if (raw == null) return "";
+        return raw.trim()
+                .replace("''", "\"")
+                .replace("″", "\"")
+                .replace("“", "\"")
+                .replace("”", "\"")
+                .replace("′′", "\"")
+                .replace("®", "")
+                .replace("™", "")
+                .replaceAll("\\s+", " ");
+    }
+
+    /**
      * Tìm hoặc tạo Biến thể kỹ thuật (Variant).
      */
     @Transactional
     public VariantV2 findOrCreateVariant(Platform platform, String cpu, String gpu, String touch, String screenSize) {
         String t = touch != null ? touch.trim().toUpperCase() : "";
         String safeTouch = (t.equals("YES") || (t.contains("CẢM ỨNG") && !t.contains("KHÔNG"))) ? "YES" : "NO";
-        String touchStr = "YES".equals(safeTouch) ? " Cảm ứng" : "";
-        String safeCpu = cpu != null ? cpu.trim() : "";
-        if ("N/A".equalsIgnoreCase(safeCpu)) safeCpu = "";
+        String safeCpu = normalizeCpuCode(cpu);
 
         String safeGpu = gpu != null ? gpu.trim() : "";
         if ("N/A".equalsIgnoreCase(safeGpu) || "ONBOARD".equalsIgnoreCase(safeGpu)) safeGpu = "";
@@ -203,15 +443,32 @@ public class CatalogService {
             return existing.get();
         }
 
+        // Khớp ngược biến thể cũ trong DB (kể cả khi DB cũ lưu thiếu tiền tố "Intel "/"AMD ", dư khoảng trắng hoặc khác ký hiệu ngoặc kép màn hình 14″ vs 14'')
+        if (platform.getPlatformId() != null) {
+            String normTargetGpu = normalizeForCompare(safeGpu);
+            String normTargetScreen = normalizeForCompare(safeScreen);
+
+            java.util.List<VariantV2> platformVariants = variantRepo.findByPlatform_PlatformIdAndActiveTrue(platform.getPlatformId());
+            for (VariantV2 candidate : platformVariants) {
+                String candCpu = normalizeCpuCode(candidate.getCpuCode());
+                String candGpu = candidate.getGpuCode() != null ? candidate.getGpuCode().trim() : "";
+                if ("N/A".equalsIgnoreCase(candGpu) || "ONBOARD".equalsIgnoreCase(candGpu)) candGpu = "";
+                String candTouch = "YES".equalsIgnoreCase(candidate.getTouchFlag()) ? "YES" : "NO";
+                String candScreen = candidate.getScreenSize() != null ? candidate.getScreenSize().trim() : "";
+
+                if (candCpu.equalsIgnoreCase(safeCpu)
+                        && normalizeForCompare(candGpu).equalsIgnoreCase(normTargetGpu)
+                        && candTouch.equals(safeTouch)
+                        && normalizeForCompare(candScreen).equalsIgnoreCase(normTargetScreen)) {
+                    return candidate;
+                }
+            }
+        }
+
         if (safeCpu.length() > 100) safeCpu = safeCpu.substring(0, 100);
         if (safeGpu.length() > 100) safeGpu = safeGpu.substring(0, 100);
 
-        String variantName = platform.getDisplayName();
-        variantName = appendConfigPart(variantName, safeCpu);
-        variantName = appendConfigPart(variantName, safeGpu);
-        variantName = appendTouch(variantName, touchStr);
-        variantName = appendConfigPart(variantName, safeScreen);
-        if (variantName.length() > 300) variantName = variantName.substring(0, 300);
+        String variantName = buildVariantDisplayName(platform.getDisplayName(), safeCpu, safeGpu, safeTouch, safeScreen);
 
         VariantV2 newVariant = VariantV2.builder()
                 .variantId("VAR-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 4))
@@ -241,14 +498,11 @@ public class CatalogService {
         }
 
         String safeRam = ram.trim();
-        if (safeRam.length() > 50) safeRam = safeRam.substring(0, 50);
+        if (safeRam.length() > 30) safeRam = safeRam.substring(0, 30);
         String safeSsd = ssd.trim();
-        if (safeSsd.length() > 50) safeSsd = safeSsd.substring(0, 50);
+        if (safeSsd.length() > 30) safeSsd = safeSsd.substring(0, 30);
 
-        String displayName = variant.getVariantName();
-        displayName = appendConfigPart(displayName, safeRam);
-        displayName = appendConfigPart(displayName, safeSsd);
-        if (displayName.length() > 300) displayName = displayName.substring(0, 300);
+        String displayName = buildConfigDisplayName(variant.getVariantName(), safeRam, safeSsd);
 
         SalesConfig newConfig = SalesConfig.builder()
                 .configId("CFG-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 4))
@@ -277,23 +531,24 @@ public class CatalogService {
 
         java.util.List<VariantV2> variants = variantRepo.findAll();
         for (VariantV2 varObj : variants) {
-            String variantName = varObj.getPlatform().getDisplayName();
-            variantName = appendConfigPart(variantName, varObj.getCpuCode());
-            variantName = appendConfigPart(variantName, varObj.getGpuCode());
-            String touchStr = "YES".equals(varObj.getTouchFlag()) ? " Cảm ứng" : "";
-            variantName = appendTouch(variantName, touchStr);
-            variantName = appendConfigPart(variantName, varObj.getScreenSize());
-            if (variantName.length() > 300) variantName = variantName.substring(0, 300);
+            String variantName = buildVariantDisplayName(
+                    varObj.getPlatform().getDisplayName(),
+                    varObj.getCpuCode(),
+                    varObj.getGpuCode(),
+                    varObj.getTouchFlag(),
+                    varObj.getScreenSize()
+            );
             varObj.setVariantName(variantName);
         }
         variantRepo.saveAll(variants);
 
         java.util.List<SalesConfig> configs = configRepo.findAll();
         for (SalesConfig cfg : configs) {
-            String displayName = cfg.getVariant().getVariantName();
-            displayName = appendConfigPart(displayName, cfg.getRamCode());
-            displayName = appendConfigPart(displayName, cfg.getSsdCode());
-            if (displayName.length() > 300) displayName = displayName.substring(0, 300);
+            String displayName = buildConfigDisplayName(
+                    cfg.getVariant().getVariantName(),
+                    cfg.getRamCode(),
+                    cfg.getSsdCode()
+            );
             cfg.setDisplayName(displayName);
         }
         configRepo.saveAll(configs);

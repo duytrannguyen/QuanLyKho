@@ -1,0 +1,462 @@
+[
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000057",
+    "field": "display_name",
+    "oldValue": "ASUS VivoBook X415EA",
+    "newValue": "ASUS Vivobook X415EA",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000060",
+    "field": "display_name",
+    "oldValue": "DELL Latitude 5300",
+    "newValue": "Dell Latitude 5300",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000065",
+    "field": "display_name",
+    "oldValue": "HP Elitebook 830 G7 2020",
+    "newValue": "HP EliteBook 830 G7 2020",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000066",
+    "field": "display_name",
+    "oldValue": "HP Elitebook 830 G8",
+    "newValue": "HP EliteBook 830 G8",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000068",
+    "field": "display_name",
+    "oldValue": "ASUS Vivobok M1502NAQ - BQ021W 2025",
+    "newValue": "ASUS Vivobook M1502NAQ - BQ021W 2025",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000071",
+    "field": "display_name",
+    "oldValue": "Lenovo Ideapad Slim 5 14AKP10 2025",
+    "newValue": "Lenovo IdeaPad Slim 5 14AKP10 2025",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000079",
+    "field": "display_name",
+    "oldValue": "Apple Macbook Pro M2 2022",
+    "newValue": "Apple MacBook Pro M2 2022",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000082",
+    "field": "display_name",
+    "oldValue": "ACER Nitro V15 ANV15-51-73BT 2024",
+    "newValue": "Acer Nitro V15 ANV15-51-73BT 2024",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000085",
+    "field": "display_name",
+    "oldValue": "DELL Inspiron 16 5625",
+    "newValue": "Dell Inspiron 16 5625",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000086",
+    "field": "display_name",
+    "oldValue": "ACER Nitro 5 AN515-43-R84R",
+    "newValue": "Acer Nitro 5 AN515-43-R84R",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000089",
+    "field": "display_name",
+    "oldValue": "Apple Macbook Pro 16 MVVJ2 2019",
+    "newValue": "Apple MacBook Pro 16 MVVJ2 2019",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000095",
+    "field": "display_name",
+    "oldValue": "Apple Macbook Pro M1 13inch 2020",
+    "newValue": "Apple MacBook Pro M1 13inch 2020",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000099",
+    "field": "display_name",
+    "oldValue": "Apple Macbook Pro 13 2019",
+    "newValue": "Apple MacBook Pro 13 2019",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000101",
+    "field": "display_name",
+    "oldValue": "MacBook Neo 13 inch A18 Pro 2026",
+    "newValue": "Apple MacBook Neo 13 inch A18 Pro 2026",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000103",
+    "field": "display_name",
+    "oldValue": "AUS Vivobook S16 S3607VA-RP056W 2025",
+    "newValue": "ASUS Vivobook S16 S3607VA-RP056W 2025",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000105",
+    "field": "display_name",
+    "oldValue": "AUS Asus VivoBook 16 X1605VA-MB105W 2023",
+    "newValue": "ASUS Vivobook 16 X1605VA-MB105W 2023",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000106",
+    "field": "display_name",
+    "oldValue": "DELL Precision 3530",
+    "newValue": "Dell Precision 3530",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000111",
+    "field": "display_name",
+    "oldValue": "Apple Macbook Air M3 13 inch 2024",
+    "newValue": "Apple MacBook Air M3 13 inch 2024",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000114",
+    "field": "display_name",
+    "oldValue": "DELL XPS 9520",
+    "newValue": "Dell XPS 9520",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000116",
+    "field": "display_name",
+    "oldValue": "Apple Macbook Air 13 M1 2020",
+    "newValue": "Apple MacBook Air 13 M1 2020",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000128",
+    "field": "display_name",
+    "oldValue": "Microsoft Microsoft Surface Laptop Go 2",
+    "newValue": "Microsoft Surface Laptop Go 2",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000129",
+    "field": "display_name",
+    "oldValue": "MacBook Air M1 2020",
+    "newValue": "Apple MacBook Air M1 2020",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000136",
+    "field": "display_name",
+    "oldValue": "HP HP 15 FC0085AU",
+    "newValue": "HP 15 FC0085AU",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000143",
+    "field": "display_name",
+    "oldValue": "HP HP 15 FQ5161TU",
+    "newValue": "HP 15 FQ5161TU",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000145",
+    "field": "display_name",
+    "oldValue": "Lenovo Ideapad Ideadpad Slim 3 15IHR10",
+    "newValue": "Lenovo IdeaPad Slim 3 15IHR10",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000152",
+    "field": "display_name",
+    "oldValue": "ASUS Vivobok X515EA",
+    "newValue": "ASUS Vivobook X515EA",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000157",
+    "field": "display_name",
+    "oldValue": "Apple Macbook Pro M1 2020",
+    "newValue": "Apple MacBook Pro M1 2020",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000175",
+    "field": "display_name",
+    "oldValue": "Acer Acer Nitro 5 AN515",
+    "newValue": "Acer Nitro 5 AN515",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000177",
+    "field": "display_name",
+    "oldValue": "Acer Acer Nitro 5 AN515-57",
+    "newValue": "Acer Nitro 5 AN515-57",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000191",
+    "field": "display_name",
+    "oldValue": "MacBook MacBook Air Air M2 2022",
+    "newValue": "Apple MacBook Air M2 2022",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000192",
+    "field": "display_name",
+    "oldValue": "MacBook MacBook Air Air M1 2020",
+    "newValue": "Apple MacBook Air M1 2020",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000197",
+    "field": "display_name",
+    "oldValue": "HP Zbook Fury G8",
+    "newValue": "HP ZBook Fury G8",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000203",
+    "field": "display_name",
+    "oldValue": "HP HP 15 GD0133WM",
+    "newValue": "HP 15 GD0133WM",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000205",
+    "field": "display_name",
+    "oldValue": "Colorful Colorful P15 24",
+    "newValue": "Colorful P15 24",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000208",
+    "field": "display_name",
+    "oldValue": "Lenovo Thinkbook 14 G2 ITL",
+    "newValue": "Lenovo ThinkBook 14 G2 ITL",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000209",
+    "field": "display_name",
+    "oldValue": "HP HP 15 FR0036TU",
+    "newValue": "HP 15 FR0036TU",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000216",
+    "field": "display_name",
+    "oldValue": "Apple Macbook Pro 14 M1 2021",
+    "newValue": "Apple MacBook Pro 14 M1 2021",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000217",
+    "field": "display_name",
+    "oldValue": "HP HP 15S FQ5147TU",
+    "newValue": "HP 15S FQ5147TU",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000218",
+    "field": "display_name",
+    "oldValue": "ASUS VivoBook S 16 OLED S5606MA",
+    "newValue": "ASUS Vivobook S 16 OLED S5606MA",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000219",
+    "field": "display_name",
+    "oldValue": "MacBook MacBook Air Air 13 M1 2020",
+    "newValue": "Apple MacBook Air 13 M1 2020",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000220",
+    "field": "display_name",
+    "oldValue": "MacBook MacBook Neo Neo 13",
+    "newValue": "Apple MacBook Neo Neo 13",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000222",
+    "field": "display_name",
+    "oldValue": "ASUS ASUS Vivobook 15 OLED A1505VA",
+    "newValue": "ASUS Vivobook 15 OLED A1505VA",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_PLATFORM",
+    "entityId": "PF-DM-000225",
+    "field": "display_name",
+    "oldValue": "MacBook MacBook Air Air M3 2024",
+    "newValue": "Apple MacBook Air M3 2024",
+    "basis": "Chuẩn hóa lặp tiền tố hãng / lỗi chính tả tên dòng nguồn (Tab 08)",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_VARIANT",
+    "entityId": "BT-000272",
+    "field": "screen_size",
+    "oldValue": "Core I5-12500H",
+    "newValue": "",
+    "basis": "Nguồn nhập nhầm tên CPU vào cột Màn hình, đặt NULL để chờ kiểm tra",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_VARIANT",
+    "entityId": "BT-000290",
+    "field": "screen_size",
+    "oldValue": "v",
+    "newValue": "",
+    "basis": "Giá trị nguồn \"v\" là ký tự gõ nhầm, không suy đoán kích thước màn hình",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  },
+  {
+    "scope": "CATALOG_VARIANT",
+    "entityId": "BT-000087",
+    "field": "variant_key",
+    "oldValue": "HP-PROBOOK-PROBOOK440G82020|CORE I5 - 1135G7||NO|14\" FHD",
+    "newValue": "HP-PROBOOK-PROBOOK440G82020|CORE I5 - 1135G7||NO|14\" FHD|BT-000087",
+    "basis": "Trùng thông số phân loại với biến thể khác cùng DM-000067; giữ tách biệt ID nguồn theo Sổ tay §07",
+    "confirmedBy": "MIGRATION_AGENT_20261201",
+    "recordedAt": "2026-12-01 09:28:00"
+  }
+]

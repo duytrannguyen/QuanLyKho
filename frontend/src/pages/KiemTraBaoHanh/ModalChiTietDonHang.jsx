@@ -8,7 +8,7 @@ import {
 import { apiSuaChua } from '../../api';
 import { useAuth } from '../../contexts/NguCanhXacThuc';
 import { useToast } from '../../contexts/notification/NguCanhThongBao';
-import { getCleanWarrantyType, formatDate, formatMoney } from '../../utils/dinh_dang';
+import { getCleanWarrantyType, formatDate, formatMoney, getIntakeWarrantyMeta, INTAKE_WARRANTY_TYPES } from '../../utils/dinh_dang';
 import logoQK from '../../assets/qkshop_logo.png';
 
 export default function ModalChiTietDonHang({ order, onClose, statusInfo, onConfirmDelivery, onReturnOrder }) {
@@ -23,9 +23,10 @@ export default function ModalChiTietDonHang({ order, onClose, statusInfo, onConf
   const [isLoadingRepairs, setIsLoadingRepairs] = useState(false);
 
   useEffect(() => {
-    if (order?.serialKey) {
+    const srcCode = order?.orderCode || order?.sourceReference || order?.cycleId || '';
+    if (order?.serialKey || srcCode) {
       setIsLoadingRepairs(true);
-      apiSuaChua.getOrdersBySerial(order.serialKey)
+      apiSuaChua.getOrdersBySerial(order.serialKey || '', srcCode)
         .then(res => {
           setRepairHistory(res.data?.data || res.data || []);
         })
@@ -35,7 +36,7 @@ export default function ModalChiTietDonHang({ order, onClose, statusInfo, onConf
         })
         .finally(() => setIsLoadingRepairs(false));
     }
-  }, [order?.serialKey]);
+  }, [order?.serialKey, order?.orderCode, order?.sourceReference, order?.cycleId]);
 
   if (!order) return null;
 
@@ -899,7 +900,11 @@ export default function ModalChiTietDonHang({ order, onClose, statusInfo, onConf
                           </div>
                           <div className="fw-semibold text-dark">
                             {order.screenSize ? `${order.screenSize} inch` : 'Mặc định'}
-                            {order.touchFlag === 'YES' && <span className="ms-1 badge bg-info-subtle text-info border">Cảm ứng</span>}
+                            {order.touchFlag === 'YES' ? (
+                              <span className="ms-1 badge bg-info-subtle text-info border">Cảm ứng</span>
+                            ) : order.touchFlag ? (
+                              <span className="ms-1 badge bg-light text-secondary border">Không cảm ứng</span>
+                            ) : null}
                           </div>
                         </div>
                       </div>
@@ -1000,12 +1005,24 @@ export default function ModalChiTietDonHang({ order, onClose, statusInfo, onConf
                       </div>
                     ) : (
                       <div className="d-flex flex-column gap-3">
-                        {repairHistory.map((rep) => (
+                        {repairHistory.map((rep) => {
+                          const repIntakeMeta = getIntakeWarrantyMeta(
+                            rep.intakeWarrantyType,
+                            rep.items,
+                            rep.machineWarrantyExpiry,
+                            rep.createdDate
+                          );
+                          const RepIntakeIcon = repIntakeMeta.icon;
+                          return (
                           <div key={rep.id} className="p-3 rounded-3 border bg-light">
-                            <div className="d-flex justify-content-between align-items-start mb-2">
-                              <div className="d-flex align-items-center gap-2">
+                            <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                              <div className="d-flex flex-wrap align-items-center gap-2">
                                 <span className="badge bg-primary fw-bold font-monospace">{rep.orderCode}</span>
                                 <span className="small text-muted">{formatDate(rep.createdDate)}</span>
+                                <span className={`badge rounded-pill px-2 py-0.5 small d-inline-flex align-items-center gap-1 ${repIntakeMeta.badgeClass}`}>
+                                  <RepIntakeIcon size={11} />
+                                  <span>{repIntakeMeta.label}</span>
+                                </span>
                               </div>
                               <span className={`badge rounded-pill px-2 py-1 small ${
                                 rep.status === 'COMPLETED' ? 'bg-success' :
@@ -1038,7 +1055,9 @@ export default function ModalChiTietDonHang({ order, onClose, statusInfo, onConf
                                       <strong>{it.serviceName}</strong> (SL: {it.quantity || 1})
                                       {it.price > 0 && ` - ${formatMoney(it.price)}`}
                                       {it.warrantyPeriod && ` • BH: ${it.warrantyPeriod}`}
-                                      {it.warrantyExpiry && ` (Đến: ${formatDate(it.warrantyExpiry)})`}
+                                      {it.warrantyExpiry
+                                        ? ` (Đến: ${formatDate(it.warrantyExpiry)})`
+                                        : (rep.status !== 'COMPLETED' && rep.status !== 'CANCELLED' ? ' (Chờ hoàn tất - TT 3)' : '')}
                                     </li>
                                   ))}
                                 </ul>
@@ -1050,7 +1069,8 @@ export default function ModalChiTietDonHang({ order, onClose, statusInfo, onConf
                               <span className="fw-bold text-danger">{formatMoney(rep.totalAmount)}</span>
                             </div>
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -1102,14 +1122,33 @@ export default function ModalChiTietDonHang({ order, onClose, statusInfo, onConf
                   type="button"
                   className="btn btn-warning px-3 rounded-pill d-flex align-items-center gap-1 shadow-sm text-dark fw-bold"
                   onClick={() => {
-                    if (!requirePermission('SERVICE_REPAIR', showToast, 'Tạo phiếu tiếp nhận bảo hành / sửa chữa (RMA)')) return;
+                    if (!requirePermission('SERVICE_REPAIR', showToast, 'Tạo phiếu tiếp nhận bảo hành / sửa chữa')) return;
+                    const isExpiredNow = statusInfo?.status === 'EXPIRED' || statusInfo?.status === 'IN_STOCK_EXPIRED';
+                    const wType = isExpiredNow ? INTAKE_WARRANTY_TYPES.OUT_OF_WARRANTY : INTAKE_WARRANTY_TYPES.IN_WARRANTY;
+                    const params = new URLSearchParams();
+                    if (order.serialKey) params.set('prefillSerial', order.serialKey);
+                    if (order.customerName) params.set('prefillCustomer', order.customerName);
+                    if (order.customerPhone) params.set('prefillPhone', order.customerPhone);
+                    if (order.sourceModelText) params.set('prefillModel', order.sourceModelText);
+                    const srcRef = order.orderCode || order.sourceReference || order.cycleId;
+                    if (srcRef) params.set('prefillSourceOrder', srcRef);
+                    params.set('prefillWarrantyType', wType);
+                    if (statusInfo?.endDate) {
+                      const d = statusInfo.endDate;
+                      const expIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                      params.set('prefillExpiry', expIso);
+                    }
                     onClose();
-                    navigate(`/dich-vu-sua-chua?prefillSerial=${order.serialKey}&prefillCustomer=${encodeURIComponent(order.customerName || '')}&prefillPhone=${order.customerPhone || ''}&prefillModel=${encodeURIComponent(order.sourceModelText || '')}`);
+                    navigate(`/dich-vu-sua-chua?${params.toString()}`);
                   }}
-                  title={canRepair ? 'Tạo phiếu dịch vụ tiếp nhận bảo hành máy này' : 'Yêu cầu quyền: Dịch vụ sửa chữa & Tiếp nhận BH'}
+                  title={canRepair ? 'Tạo phiếu tiếp nhận sửa chữa / bảo hành máy này' : 'Yêu cầu quyền: Dịch vụ sửa chữa & Tiếp nhận BH'}
                 >
-                  <ShieldCheck size={16} />
-                  <span>Tiếp nhận Bảo hành (RMA)</span>
+                  {statusInfo?.status === 'EXPIRED' ? <Wrench size={16} /> : <ShieldCheck size={16} />}
+                  <span>
+                    {statusInfo?.status === 'EXPIRED'
+                      ? 'Tiếp nhận Sửa chữa (Hết hạn BH)'
+                      : 'Tiếp nhận Bảo hành (RMA)'}
+                  </span>
                   {!canRepair && <Lock size={12} className="text-danger" />}
                 </button>
               )}

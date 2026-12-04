@@ -27,14 +27,15 @@ public class UserService {
     public List<User> getAllUsers() {
         List<User> users = userRepository.findAll();
         for (User u : users) {
-            boolean isRoot = "admin".equalsIgnoreCase(u.getUsername());
+            boolean isRoot = "admin".equalsIgnoreCase(u.getUsername()) || u.getRole() == UserRole.SUPERADMIN;
             if (isRoot) {
                 if (u.getRole() != UserRole.SUPERADMIN) {
                     u.setRole(UserRole.SUPERADMIN);
                     userRepository.save(u);
                 }
-                u.setRole(UserRole.SUPERADMIN);
-                u.setPermissions(AppPermission.allCodes());
+                if (u.getPermissions() == null || !u.getPermissions().containsAll(AppPermission.allCodes())) {
+                    u.setPermissions(new HashSet<>(AppPermission.allCodes()));
+                }
             } else if (u.getRole() == UserRole.ADMIN) {
                 u.setPermissions(AppPermission.standardAdminCodes());
             } else if (u.getPermissions() != null) {
@@ -50,14 +51,15 @@ public class UserService {
     public User getUserById(Long id) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng có ID: " + id));
-        boolean isRoot = "admin".equalsIgnoreCase(user.getUsername());
+        boolean isRoot = "admin".equalsIgnoreCase(user.getUsername()) || user.getRole() == UserRole.SUPERADMIN;
         if (isRoot) {
             if (user.getRole() != UserRole.SUPERADMIN) {
                 user.setRole(UserRole.SUPERADMIN);
                 userRepository.save(user);
             }
-            user.setRole(UserRole.SUPERADMIN);
-            user.setPermissions(AppPermission.allCodes());
+            if (user.getPermissions() == null || !user.getPermissions().containsAll(AppPermission.allCodes())) {
+                user.setPermissions(new HashSet<>(AppPermission.allCodes()));
+            }
         } else if (user.getRole() == UserRole.ADMIN) {
             user.setPermissions(AppPermission.standardAdminCodes());
         } else if (user.getPermissions() != null) {
@@ -72,14 +74,15 @@ public class UserService {
     public User getUserByUsername(String username) {
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng: " + username));
-        boolean isRoot = "admin".equalsIgnoreCase(user.getUsername());
+        boolean isRoot = "admin".equalsIgnoreCase(user.getUsername()) || user.getRole() == UserRole.SUPERADMIN;
         if (isRoot) {
             if (user.getRole() != UserRole.SUPERADMIN) {
                 user.setRole(UserRole.SUPERADMIN);
                 userRepository.save(user);
             }
-            user.setRole(UserRole.SUPERADMIN);
-            user.setPermissions(AppPermission.allCodes());
+            if (user.getPermissions() == null || !user.getPermissions().containsAll(AppPermission.allCodes())) {
+                user.setPermissions(new HashSet<>(AppPermission.allCodes()));
+            }
         } else if (user.getRole() == UserRole.ADMIN) {
             user.setPermissions(AppPermission.standardAdminCodes());
         } else if (user.getPermissions() != null) {

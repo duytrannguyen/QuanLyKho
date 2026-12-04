@@ -40,6 +40,14 @@ export default function BangThongTinMayChon({ machine }) {
                 {machine.brandName} {machine.modelLineName ? `• ${machine.modelLineName}` : ''}
               </span>
             )}
+            {machine.touchFlag && (
+              <span
+                className={`badge border ${machine.touchFlag === 'YES' ? 'bg-info-subtle text-info border-info-subtle' : 'bg-light text-secondary'}`}
+                style={{ fontSize: '0.68rem' }}
+              >
+                {machine.touchFlag === 'YES' ? 'Cảm ứng' : 'Không cảm ứng'}
+              </span>
+            )}
             {machine.configId && (
               <span className="badge bg-light text-muted border font-monospace" style={{ fontSize: '0.68rem' }}>
                 Mã CH: {machine.configId}

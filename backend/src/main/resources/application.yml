@@ -1,17 +1,14 @@
 # ==========================================
-# 1. CẤU HÌNH MÁY CHỦ (SERVER)
+# 1. CẤU HÌNH MÁY CHỦ (SERVER) - ĐỌC TỪ .ENV
 # ==========================================
 server:
-  # Cổng mà ứng dụng Spring Boot sẽ lắng nghe (VD: 8080)
   port: ${PORT:8080}
-  # Địa chỉ IP ràng buộc. 0.0.0.0 cho phép nhận request từ bất kỳ IP/Card mạng nào.
   address: ${BIND_IP:0.0.0.0}
-  # Tắt JMX MBean của Tomcat và nhường việc nén Gzip cho Nginx để giảm tải CPU & RAM cho JVM
   tomcat:
     mbeanregistry:
       enabled: false
-    max-connections: 500
-    accept-count: 50
+    max-connections: ${TOMCAT_MAX_CONNECTIONS:500}
+    accept-count: ${TOMCAT_ACCEPT_COUNT:50}
   compression:
     enabled: ${SERVER_COMPRESSION_ENABLED:false}
     mime-types: application/json,application/xml,text/html,text/xml,text/plain,application/javascript,application/css
@@ -22,23 +19,25 @@ server:
 # ==========================================
 spring:
   application:
-    # Tên định danh của ứng dụng
-    name: tonkho-v2
+    name: ${APP_NAME:tonkho-v2}
 
-  # Tắt JMX toàn cục để khởi động nhanh hơn và tiết kiệm ~25MB RAM Metaspace/Heap
+  # Tự động nạp biến môi trường từ file .env ở thư mục gốc dự án hoặc thư mục hiện tại
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+
   jmx:
     enabled: false
 
-  # Bật Virtual Threads của Java 21 giúp tối ưu hóa luồng xử lý I/O đồng thời
   threads:
     virtual:
       enabled: true
 
   # ----------------------------------------
-  # KẾT NỐI CƠ SỞ DỮ LIỆU MYSQL
+  # KẾT NỐI CƠ SỞ DỮ LIỆU MYSQL (TỪ .ENV)
   # ----------------------------------------
   datasource:
-    # Chuỗi kết nối JDBC: Tự động tạo DB nếu chưa có, hỗ trợ Unicode (UTF-8), đặt múi giờ VN, tối ưu batch & prepared statement cache
     url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:qkshop_tonkho}?useSSL=false&serverTimezone=Asia/Ho_Chi_Minh&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=UTF-8&rewriteBatchedStatements=true&cachePrepStmts=true&prepStmtCacheSize=250&prepStmtCacheSqlLimit=2048&useServerPrepStmts=true&useLocalSessionState=true&elideSetAutoCommits=true
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:dongduy122}
@@ -46,33 +45,26 @@ spring:
     hikari:
       maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
       minimum-idle: ${DB_POOL_MIN_IDLE:2}
-      connection-timeout: 20000
-      idle-timeout: 300000
-      max-lifetime: 1800000
+      connection-timeout: ${DB_POOL_CONNECTION_TIMEOUT:20000}
+      idle-timeout: ${DB_POOL_IDLE_TIMEOUT:300000}
+      max-lifetime: ${DB_POOL_MAX_LIFETIME:1800000}
 
-  # Khởi tạo dữ liệu: Luôn chạy các file schema.sql và data.sql (nếu có) khi app khởi động
   sql:
     init:
-      mode: always
+      mode: ${SQL_INIT_MODE:never}
 
   # ----------------------------------------
-  # CẤU HÌNH HIBERNATE / JPA
+  # CẤU HÌNH HIBERNATE / JPA (TỪ .ENV)
   # ----------------------------------------
   jpa:
     hibernate:
-      # Chế độ quản lý cấu trúc bảng: 'update' sẽ tự tạo cột/bảng mới theo Java Entity mà không xóa dữ liệu cũ
       ddl-auto: ${HIBERNATE_DDL_AUTO:update}
-    # Bật/tắt in câu lệnh SQL thô ra console (nhận từ .env)
     show-sql: ${SHOW_SQL:false}
     properties:
       hibernate:
-        # Báo cho Hibernate biết đang dùng MySQL để tạo câu lệnh SQL tương thích
         dialect: org.hibernate.dialect.MySQLDialect
-        # Trình bày câu lệnh SQL in ra console gọn gàng, dễ đọc hơn (tắt mặc định để tối ưu tốc độ)
         format_sql: ${FORMAT_SQL:false}
-        # Tối ưu gom nhóm truy vấn Lazy Loading (giảm thiểu lỗi N+1) và Batch Insert/Update
         default_batch_fetch_size: 32
-        # Giới hạn Query Plan Cache của Hibernate 6 (tiết kiệm ~120MB Old Gen Heap so với mặc định 2048)
         query:
           plan_cache_max_size: 128
           plan_parameter_metadata_max_size: 32
@@ -82,72 +74,72 @@ spring:
           fetch_size: 100
         order_inserts: true
         order_updates: true
-    # Giữ Session kết nối DB mở suốt quá trình HTTP Request (giúp lazy-loading không bị lỗi No Session)
     open-in-view: true
 
   # ----------------------------------------
   # CẤU HÌNH JSON (JACKSON)
   # ----------------------------------------
   jackson:
-    # Định dạng ngày giờ trả về cho Frontend qua API
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: Asia/Ho_Chi_Minh
     serialization:
-      # Trả về ngày tháng dạng chuỗi (String) thay vì mã số Timestamp
       write-dates-as-timestamps: false
 
   # ----------------------------------------
-  # CẤU HÌNH UPLOAD FILE
+  # CẤU HÌNH UPLOAD FILE (TỪ .ENV)
   # ----------------------------------------
   servlet:
     multipart:
-      max-file-size: 25MB    # Dung lượng tối đa cho phép của 1 file tải lên
-      max-request-size: 25MB # Dung lượng tối đa của toàn bộ request tải lên
+      max-file-size: ${MAX_FILE_SIZE:25MB}
+      max-request-size: ${MAX_REQUEST_SIZE:25MB}
 
 # ==========================================
 # 3. CẤU HÌNH TÙY CHỈNH CỦA ỨNG DỤNG (APP)
 # ==========================================
 app:
   # ----------------------------------------
-  # TÀI KHOẢN ADMIN (Tự động đảm bảo luôn có tài khoản admin gốc)
+  # TÀI KHOẢN GỐC (ROOT / SUPERADMIN TỪ .ENV)
   # ----------------------------------------
   admin:
-    auto-create: ${ADMIN_AUTO_CREATE:true}
+    auto-create: ${ADMIN_AUTO_CREATE:false}
+    sync-credentials: ${ADMIN_SYNC_CREDENTIALS:false}
+    username: ${ADMIN_USERNAME:admin}
+    password: ${ADMIN_PASSWORD:admin123}
+    fullname: ${ADMIN_FULLNAME:Quản Trị Viên Gốc QKShop}
+    email: ${ADMIN_EMAIL:admin@qkshop.vn}
+
+  startup-seed:
+    enabled: ${APP_STARTUP_SEED_ENABLED:false}
 
   # ----------------------------------------
-  # CẤU HÌNH BẢO MẬT TOKEN (JWT)
+  # CẤU HÌNH BẢO MẬT TOKEN (JWT TỪ .ENV)
   # ----------------------------------------
   jwt:
-    # Chuỗi khóa bí mật cực kỳ quan trọng dùng để ký mã hóa Token
     secret: ${JWT_SECRET:357638792F423F4428472B4B6250655368566D597133743677397A2443264629}
-    # Thời gian tồn tại của Access Token tính bằng mili-giây
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}
-    # Thời gian tồn tại của Refresh Token tính bằng mili-giây
     refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000}
 
 # ==========================================
-# 4. CẤU HÌNH ĐỒNG BỘ GOOGLE SHEETS
+# 4. CẤU HÌNH CRM & ĐỒNG BỘ GOOGLE SHEETS
 # ==========================================
-gsheet:
-  enabled: ${GSHEET_ENABLED:false}               # Bật/tắt toàn bộ module đồng bộ
-  cron-enabled: ${GSHEET_CRON_ENABLED:false}     # Bật/tắt việc đồng bộ tự động chạy ngầm
-  scheduler:
-    enabled: ${GSHEET_SCHEDULER_ENABLED:false}   # Bật/tắt bộ hẹn giờ của Spring
-  # Biểu thức Cron xác định chu kỳ chạy tự động (VD: 0 */15 * * * * = mỗi 15 phút)
-  cron: ${GSHEET_CRON:0 */30 * * * *}
-  
-  # Cấu hình API Google Sheet
-  spreadsheet-id: ${GSHEET_SPREADSHEET_ID:} # Mã ID của file Google Sheet (lấy trên URL)
-  sheet-name: ${GSHEET_SHEET_NAME:DATABASE_BÁN HÀNG}         # Tên tab (sheet) cần đọc dữ liệu
-  read-range: ${GSHEET_READ_RANGE:A1:AE}         # Phạm vi vùng dữ liệu cần quét (VD: từ cột A1 đến AE)
-  credentials-path: ${GSHEET_CREDENTIALS_PATH:secrets/service_account.json} # Đường dẫn file JSON chứa key Google Service Account
+crm:
+  startup-sync:
+    enabled: ${CRM_STARTUP_SYNC_ENABLED:false}
 
-  # Các cờ (flag) nhận diện trạng thái khi đọc/ghi vào Sheet
-  completed-status: "Hoàn tất"
-  done-marker: "Đã xuất kho"
-  error-prefix: "Lỗi: "
-  
-  # Ánh xạ tiêu đề cột (Map tên cột Tiếng Việt trên Sheet với code Java)
+gsheet:
+  enabled: ${GSHEET_ENABLED:false}
+  cron-enabled: ${GSHEET_CRON_ENABLED:false}
+  scheduler:
+    enabled: ${GSHEET_SCHEDULER_ENABLED:false}
+  cron: ${GSHEET_CRON:0 */30 * * * *}
+  spreadsheet-id: ${GSHEET_SPREADSHEET_ID:}
+  sheet-name: ${GSHEET_SHEET_NAME:DATABASE_BÁN HÀNG}
+  read-range: ${GSHEET_READ_RANGE:A1:AE}
+  credentials-path: ${GSHEET_CREDENTIALS_PATH:secrets/service_account.json}
+  completed-status: ${GSHEET_COMPLETED_STATUS:Hoàn tất}
+  done-marker: ${GSHEET_DONE_MARKER:Đã xuất kho}
+  error-prefix: ${GSHEET_ERROR_PREFIX:Lỗi:\ }
+
   columns:
     transaction-id: "transaction_ID"
     order-status: "trạng thái đơn"
@@ -172,16 +164,14 @@ gsheet:
 # ==========================================
 springdoc:
   api-docs:
-    path: /api-docs         # Đường dẫn tải về cấu trúc API dạng JSON (OpenAPI 3)
+    path: ${SWAGGER_API_DOCS_PATH:/api-docs}
   swagger-ui:
-    path: /swagger-ui.html  # Đường dẫn xem và test API trực quan trên trình duyệt
+    path: ${SWAGGER_UI_PATH:/swagger-ui.html}
 
 # ==========================================
-# 6. CẤU HÌNH GHI NHẬT KÝ (LOGGING)
+# 6. CẤU HÌNH GHI NHẬT KÝ (LOGGING TỪ .ENV)
 # ==========================================
 logging:
   level:
-    # Mức độ ghi log cho mã nguồn nghiệp vụ của bạn (mặc định INFO để tối ưu tốc độ I/O)
     com.qkshop.tonkho: ${LOG_LEVEL_APP:INFO}
-    # Mức độ ghi log cho bộ lọc bảo mật của Spring Security (VD: INFO để không bị nhiễu)
     org.springframework.security: ${LOG_LEVEL_SECURITY:INFO}

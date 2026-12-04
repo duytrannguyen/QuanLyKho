@@ -145,10 +145,11 @@ public class CrmController {
             @RequestParam(defaultValue = "") String keyword,
             @RequestParam(defaultValue = "") String brand,
             @RequestParam(defaultValue = "") String range,
+            @RequestParam(defaultValue = "") String repairFilter,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ResponseEntity.ok(ApiResponse.ok(
-                queryService.searchExpiredWarrantyOrders(keyword, brand, range, page, size)));
+                queryService.searchExpiredWarrantyOrders(keyword, brand, range, repairFilter, page, size)));
     }
 
     @GetMapping("/expired-warranty/export-excel")
@@ -156,9 +157,10 @@ public class CrmController {
     public ResponseEntity<org.springframework.core.io.Resource> exportExpiredWarrantyExcel(
             @RequestParam(defaultValue = "") String keyword,
             @RequestParam(defaultValue = "") String brand,
-            @RequestParam(defaultValue = "") String range) {
+            @RequestParam(defaultValue = "") String range,
+            @RequestParam(defaultValue = "") String repairFilter) {
         org.springframework.core.io.ByteArrayResource resource =
-                queryService.generateExpiredWarrantyExcel(keyword, brand, range);
+                queryService.generateExpiredWarrantyExcel(keyword, brand, range, repairFilter);
         return ResponseEntity.ok()
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=May_Moc_Het_Han_Bao_Hanh_QKShop.xlsx")
                 .contentType(org.springframework.http.MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))

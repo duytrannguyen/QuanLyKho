@@ -1,6 +1,8 @@
 package com.qkshop.tonkho.machine;
 
 import com.qkshop.tonkho.exception.ResourceNotFoundException;
+import com.qkshop.tonkho.machine.dto.BulkConfigPriceUpdateRequest;
+import com.qkshop.tonkho.machine.dto.BulkConfigPriceUpdateResponse;
 import com.qkshop.tonkho.machine.dto.BulkMachineImportRequest;
 import com.qkshop.tonkho.machine.dto.MachineImportRequest;
 import com.qkshop.tonkho.inventory.ActiveInventory;
@@ -18,7 +20,14 @@ import com.qkshop.tonkho.sale.SalesConfig;
 import com.qkshop.tonkho.user.UserRepository;
 import com.qkshop.tonkho.core.StateTransitionService;
 import com.qkshop.tonkho.core.enums.CloseType;
+import com.qkshop.tonkho.core.enums.EventType;
+import com.qkshop.tonkho.core.enums.SegmentCode;
+import com.qkshop.tonkho.core.enums.SourceType;
+import com.qkshop.tonkho.catalog.Brand;
 import com.qkshop.tonkho.catalog.CatalogService;
+import com.qkshop.tonkho.catalog.ModelLine;
+import com.qkshop.tonkho.catalog.Platform;
+import com.qkshop.tonkho.catalog.VariantV2;
 import com.qkshop.tonkho.log.EventLog;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -207,7 +216,7 @@ public class MachineService {
                 }
             }
 
-            String configName = ai.getConfig() != null ? ai.getConfig().getDisplayName() : null;
+            String configName = ai.getConfig() != null ? CatalogService.ensureTouchInDisplayName(ai.getConfig()) : null;
 
             long storageDays = InventoryDurationHelper.calculateStorageDays(ai, now);
             LocalDateTime fallbackPause = openInspectionCreatedMap.get(ai.getCycleId());
@@ -258,7 +267,7 @@ public class MachineService {
                 }
             }
 
-            String configName = cc.getConfig() != null ? cc.getConfig().getDisplayName() : null;
+            String configName = cc.getConfig() != null ? CatalogService.ensureTouchInDisplayName(cc.getConfig()) : null;
 
             long storageDays = InventoryDurationHelper.calculateStorageDays(cc);
             long pausedDays = InventoryDurationHelper.calculateTotalPausedDays(cc);
@@ -448,14 +457,7 @@ public class MachineService {
             }
         }
 
-        Set<String> normalizedKeys = new LinkedHashSet<>();
-        for (Object item : rawList) {
-            if (item == null) continue;
-            String key = SerialRegistry.normalizeSerialKey(item.toString());
-            if (key != null && !key.isEmpty()) {
-                normalizedKeys.add(key);
-            }
-        }
+        Set<String> normalizedKeys = normalizeSerialKeys(rawList);
         if (normalizedKeys.isEmpty()) {
             return 0;
         }
@@ -469,19 +471,332 @@ public class MachineService {
     }
 
     /**
-     * Cập nhật thông tin máy — chỉ thao tác trên ActiveInventory (V2).
+     * Cập nhật hàng loạt cấu hình và/hoặc giá bán cho danh sách serial đang tồn kho.
+     * Sử dụng Re-link Pattern để không làm biến dạng dữ liệu máy đã xuất hay hóa đơn cũ.
      */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    public BulkConfigPriceUpdateResponse updateBulkConfigAndPrice(BulkConfigPriceUpdateRequest request, String username) {
+        if (request == null) {
+            throw new IllegalArgumentException("Dữ liệu cập nhật không hợp lệ");
+        }
+        if (!request.isUpdateConfig() && !request.isUpdatePrice()) {
+            throw new IllegalArgumentException("Chưa có thay đổi nào về cấu hình hoặc giá bán để cập nhật");
+        }
+
+        Set<String> normalizedKeys = normalizeSerialKeys(request.getSerials());
+        if (normalizedKeys.isEmpty()) {
+            throw new IllegalArgumentException("Vui lòng chọn ít nhất 1 máy để cập nhật");
+        }
+
+        if (request.isUpdatePrice()) {
+            if (request.getPrice() == null || request.getPrice().compareTo(BigDecimal.ZERO) <= 0) {
+                throw new IllegalArgumentException("Giá bán mới phải lớn hơn 0");
+            }
+        }
+
+        ResolvedCatalogTarget target = null;
+        if (request.isUpdateConfig()) {
+            if (!StringUtils.hasText(request.getBrand())) {
+                throw new IllegalArgumentException("Vui lòng nhập Hãng");
+            }
+            if (!StringUtils.hasText(request.getProductLine())) {
+                throw new IllegalArgumentException("Vui lòng nhập Dòng máy");
+            }
+            if (!StringUtils.hasText(request.getModelFull())) {
+                throw new IllegalArgumentException("Vui lòng nhập Model đầy đủ");
+            }
+            if (!StringUtils.hasText(request.getRam())) {
+                throw new IllegalArgumentException("Vui lòng nhập dung lượng RAM");
+            }
+            if (!StringUtils.hasText(request.getSsd())) {
+                throw new IllegalArgumentException("Vui lòng nhập dung lượng SSD");
+            }
+
+            target = resolveTargetConfig(
+                    request.getBrand().trim(),
+                    request.getProductLine().trim(),
+                    request.getSegment() != null ? request.getSegment().trim() : "",
+                    request.getModelFull().trim(),
+                    request.getCpu() != null ? request.getCpu().trim() : "",
+                    request.getGpu() != null ? request.getGpu().trim() : "",
+                    request.getRam().trim(),
+                    request.getSsd().trim(),
+                    request.getTouchscreen() != null ? request.getTouchscreen().trim() : "",
+                    request.getScreenSize() != null ? request.getScreenSize().trim() : "",
+                    request.isUpdateSegment()
+            );
+        }
+
+        List<ActiveInventory> matchedInventories = activeInventoryRepository.findBySerialKeyIn(normalizedKeys);
+        if (matchedInventories.isEmpty()) {
+            throw new ResourceNotFoundException("Không tìm thấy máy đang tồn kho nào khớp với danh sách serial đã chọn");
+        }
+
+        Map<String, SerialRegistry> registryMap = request.isUpdateConfig()
+                ? serialRegistryRepository.findBySerialKeyIn(new ArrayList<>(normalizedKeys)).stream()
+                        .collect(Collectors.toMap(SerialRegistry::getSerialKey, sr -> sr, (a, b) -> a))
+                : Collections.emptyMap();
+
+        String safeActor = StringUtils.hasText(username) ? username : "SYSTEM";
+        List<SerialRegistry> registriesToSave = new ArrayList<>();
+        List<EventLog> eventLogs = new ArrayList<>();
+        List<String> updatedSerials = new ArrayList<>();
+        SalesConfig effectiveConfig = target != null ? target.config() : null;
+
+        for (ActiveInventory ai : matchedInventories) {
+            String oldConfigName = ai.getConfig() != null ? ai.getConfig().getDisplayName() : "Chưa gán";
+            BigDecimal oldPrice = ai.getSalePrice();
+
+            if (target != null) {
+                ai.setConfig(target.config());
+                ai.setSourceModelText(target.cleanedModelText());
+
+                SerialRegistry sr = registryMap.get(ai.getSerialKey());
+                if (sr != null) {
+                    sr.setCurrentConfig(target.config());
+                    sr.setBrandId(target.brand().getBrandId());
+                    registriesToSave.add(sr);
+                }
+
+                eventLogs.add(buildInventoryUpdateEvent(
+                        EventType.CONFIG_UPDATED,
+                        ai,
+                        safeActor,
+                        "Cập nhật cấu hình hàng loạt: " + oldConfigName + " → " + target.config().getDisplayName()
+                ));
+            } else if (effectiveConfig == null) {
+                effectiveConfig = ai.getConfig();
+            }
+
+            if (request.isUpdatePrice()) {
+                ai.setSalePrice(request.getPrice());
+                String oldPriceText = oldPrice != null ? oldPrice.toPlainString() + "đ" : "Chưa có";
+                eventLogs.add(buildInventoryUpdateEvent(
+                        EventType.PRICE_UPDATED,
+                        ai,
+                        safeActor,
+                        "Cập nhật giá hàng loạt: " + oldPriceText + " → " + request.getPrice().toPlainString() + "đ"
+                ));
+            }
+
+            updatedSerials.add(ai.getSerialKey());
+        }
+
+        activeInventoryRepository.saveAll(matchedInventories);
+        if (!registriesToSave.isEmpty()) {
+            serialRegistryRepository.saveAll(registriesToSave);
+        }
+        if (!eventLogs.isEmpty()) {
+            eventLogRepository.saveAll(eventLogs);
+        }
+
+        return BulkConfigPriceUpdateResponse.builder()
+                .updatedCount(matchedInventories.size())
+                .updatedSerials(updatedSerials)
+                .targetConfigId(effectiveConfig != null ? effectiveConfig.getConfigId() : null)
+                .targetConfigName(effectiveConfig != null ? effectiveConfig.getDisplayName() : null)
+                .appliedPrice(request.isUpdatePrice() ? request.getPrice() : null)
+                .configUpdated(request.isUpdateConfig())
+                .priceUpdated(request.isUpdatePrice())
+                .build();
+    }
+
+    private Set<String> normalizeSerialKeys(Collection<?> rawList) {
+        Set<String> normalizedKeys = new LinkedHashSet<>();
+        if (rawList == null) {
+            return normalizedKeys;
+        }
+        for (Object item : rawList) {
+            if (item == null) continue;
+            String key = SerialRegistry.normalizeSerialKey(item.toString());
+            if (key != null && !key.isEmpty()) {
+                normalizedKeys.add(key);
+            }
+        }
+        return normalizedKeys;
+    }
+
+    private EventLog buildInventoryUpdateEvent(EventType eventType, ActiveInventory ai, String actor, String notes) {
+        return EventLog.builder()
+                .eventId("EVT-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 8))
+                .idempotencyKey(UUID.randomUUID().toString())
+                .eventType(eventType)
+                .entityType("ACTIVE_INVENTORY")
+                .entityId(ai.getCycleId())
+                .serialKey(ai.getSerialKey())
+                .cycleId(ai.getCycleId())
+                .sourceType(SourceType.WEB_APP)
+                .actor(actor)
+                .notes(notes)
+                .build();
+    }
+
+    private record ResolvedCatalogTarget(Brand brand, SalesConfig config, String cleanedModelText) {}
+
+    private ResolvedCatalogTarget resolveTargetConfig(
+            String brandName,
+            String productLine,
+            String segmentStr,
+            String modelFull,
+            String cpu,
+            String gpu,
+            String ram,
+            String ssd,
+            String touch,
+            String screenSize,
+            boolean overrideExistingSegment) {
+        Brand brandObj = catalogService.findOrCreateBrand(brandName);
+        SegmentCode segmentCode = catalogService.parseSegmentCode(segmentStr);
+        // Re-link Pattern: Tìm hoặc tạo cấu hình chuẩn mục tiêu, chuyển con trỏ config của máy
+        // Tuyệt đối không sửa Entity Brand / Platform / SalesConfig dùng chung để không làm biến dạng các máy khác
+        ModelLine mlObj = catalogService.findOrCreateModelLine(brandObj, productLine, segmentCode, overrideExistingSegment);
+        Platform platObj = catalogService.findOrCreatePlatform(mlObj, modelFull);
+        VariantV2 varObj = catalogService.findOrCreateVariant(platObj, cpu, gpu, touch, screenSize);
+        SalesConfig cfgObj = catalogService.findOrCreateConfig(varObj, ram, ssd);
+        return new ResolvedCatalogTarget(brandObj, cfgObj, catalogService.cleanModelString(modelFull));
+    }
+
+    /**
+     * Cập nhật thông tin máy trực tiếp trên bản ghi đang tồn — hỗ trợ sửa cả số Serial và cấu hình mà không tạo máy mới.
+     */
+    @Transactional(rollbackFor = Exception.class)
     public ActiveInventory updateMachine(String serial, Map<String, Object> updates, String username) {
         String key = SerialRegistry.normalizeSerialKey(serial);
         ActiveInventory ai = activeInventoryRepository.findBySerialKey(key)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy máy trong kho: " + serial));
 
+        // 1. Hỗ trợ chỉnh sửa trực tiếp số Serial nếu nhập nhầm (không tạo bản ghi mới)
+        Object rawNewSerialObj = updates.containsKey("newSerial") ? updates.get("newSerial") : updates.get("serial");
+        if (rawNewSerialObj != null && !rawNewSerialObj.toString().trim().isEmpty()) {
+            String rawNewSerial = rawNewSerialObj.toString().trim();
+            String newKey = SerialRegistry.normalizeSerialKey(rawNewSerial);
+            if (newKey == null || newKey.length() < 2 || newKey.length() > 100) {
+                throw new IllegalArgumentException("Số Serial mới không hợp lệ (độ dài từ 2 đến 100 ký tự)");
+            }
+            if (!newKey.equals(key)) {
+                if (activeInventoryRepository.existsBySerialKey(newKey)) {
+                    throw new IllegalArgumentException("Số Serial '" + rawNewSerial + "' đang tồn tại trên một máy khác trong kho!");
+                }
+
+                boolean oldHasClosedHistory = !closedCycleRepository.findBySerialKey(key).isEmpty();
+                Optional<SerialRegistry> oldRegOpt = serialRegistryRepository.findBySerialKey(key);
+                Optional<SerialRegistry> targetRegOpt = serialRegistryRepository.findBySerialKey(newKey);
+                String fallbackBrandId = oldRegOpt.map(SerialRegistry::getBrandId)
+                        .orElseGet(() -> ai.getConfig() != null
+                                && ai.getConfig().getVariant() != null
+                                && ai.getConfig().getVariant().getPlatform() != null
+                                && ai.getConfig().getVariant().getPlatform().getModelLine() != null
+                                && ai.getConfig().getVariant().getPlatform().getModelLine().getBrand() != null
+                                ? ai.getConfig().getVariant().getPlatform().getModelLine().getBrand().getBrandId()
+                                : "BRD-DEFAULT");
+
+                if (!oldHasClosedHistory) {
+                    if (targetRegOpt.isPresent()) {
+                        oldRegOpt.ifPresent(sr -> {
+                            serialRegistryRepository.delete(sr);
+                            serialRegistryRepository.flush();
+                        });
+                        SerialRegistry targetReg = targetRegOpt.get();
+                        targetReg.setSerialDisplay(rawNewSerial);
+                        targetReg.setCurrentCycleId(ai.getCycleId());
+                        targetReg.setCurrentConfig(ai.getConfig());
+                        targetReg.setCurrentState(ai.getState());
+                        serialRegistryRepository.saveAndFlush(targetReg);
+                    } else if (oldRegOpt.isPresent()) {
+                        SerialRegistry oldReg = oldRegOpt.get();
+                        oldReg.setSerialKey(newKey);
+                        oldReg.setSerialDisplay(rawNewSerial);
+                        serialRegistryRepository.saveAndFlush(oldReg);
+                    } else {
+                        SerialRegistry createdReg = SerialRegistry.builder()
+                                .serialKey(newKey)
+                                .serialDisplay(rawNewSerial)
+                                .brandId(fallbackBrandId)
+                                .currentCycleId(ai.getCycleId())
+                                .currentConfig(ai.getConfig())
+                                .currentState(ai.getState())
+                                .build();
+                        serialRegistryRepository.saveAndFlush(createdReg);
+                    }
+                } else {
+                    oldRegOpt.ifPresent(sr -> {
+                        sr.setCurrentState(CycleState.CLOSED);
+                        serialRegistryRepository.saveAndFlush(sr);
+                    });
+                    SerialRegistry targetReg = targetRegOpt.orElseGet(() -> SerialRegistry.builder()
+                            .serialKey(newKey)
+                            .serialDisplay(rawNewSerial)
+                            .brandId(fallbackBrandId)
+                            .build());
+                    targetReg.setSerialDisplay(rawNewSerial);
+                    targetReg.setCurrentCycleId(ai.getCycleId());
+                    targetReg.setCurrentConfig(ai.getConfig());
+                    targetReg.setCurrentState(ai.getState());
+                    serialRegistryRepository.saveAndFlush(targetReg);
+                }
+
+                ai.setSerialKey(newKey);
+
+                List<InspectionRequest> cycleReqs = inspectionRequestRepository.findByCycleId(ai.getCycleId());
+                if (cycleReqs != null && !cycleReqs.isEmpty()) {
+                    for (InspectionRequest req : cycleReqs) {
+                        req.setSerialKey(newKey);
+                    }
+                    inspectionRequestRepository.saveAll(cycleReqs);
+                }
+
+                List<EventLog> cycleEvents = eventLogRepository.findByCycleId(ai.getCycleId());
+                if (cycleEvents != null && !cycleEvents.isEmpty()) {
+                    for (EventLog ev : cycleEvents) {
+                        ev.setSerialKey(newKey);
+                    }
+                    eventLogRepository.saveAll(cycleEvents);
+                }
+
+                key = newKey;
+            }
+        }
+
+        // 2. Cập nhật nghiệp vụ nhập & ngày nhập nếu có
+        if (updates.containsKey("importType") && updates.get("importType") != null) {
+            String rawType = updates.get("importType").toString().trim();
+            if (!rawType.isEmpty()) {
+                com.qkshop.tonkho.intake.IntakeType resolvedType = ai.getIntakeType();
+                switch (rawType.toUpperCase()) {
+                    case "MUA/NHẬP HÀNG", "MUA NHẬP HÀNG", "MUA_NHAP_HANG", "PURCHASE" ->
+                            resolvedType = com.qkshop.tonkho.intake.IntakeType.PURCHASE;
+                    case "KHÁCH ĐỔI/TRẢ", "KHACH_DOI_TRA", "CUSTOMER_RETURN" ->
+                            resolvedType = com.qkshop.tonkho.intake.IntakeType.CUSTOMER_RETURN;
+                    case "THU LẠI CỦA KHÁCH", "THU_LAI_CUA_KHACH", "CUSTOMER_BUYBACK", "KHÁCH BÁN LẠI" ->
+                            resolvedType = com.qkshop.tonkho.intake.IntakeType.CUSTOMER_BUYBACK;
+                    case "TỒN ĐẦU KỲ", "TON_DAU_KY", "OPENING_BALANCE" ->
+                            resolvedType = com.qkshop.tonkho.intake.IntakeType.OPENING_BALANCE;
+                    default -> {
+                        try { resolvedType = com.qkshop.tonkho.intake.IntakeType.valueOf(rawType); }
+                        catch (Exception ignored) {}
+                    }
+                }
+                ai.setIntakeType(resolvedType);
+            }
+        }
+
+        if (updates.containsKey("importDate") && updates.get("importDate") != null) {
+            String rawDate = updates.get("importDate").toString().trim();
+            if (!rawDate.isEmpty()) {
+                try {
+                    java.time.LocalDate parsedDate = java.time.LocalDate.parse(rawDate);
+                    if (ai.getIntakeAt() == null || !ai.getIntakeAt().toLocalDate().equals(parsedDate)) {
+                        ai.setIntakeAt(parsedDate.atStartOfDay());
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+
         if (updates.containsKey("price")) {
             Object priceObj = updates.get("price");
             if (priceObj != null && !priceObj.toString().trim().isEmpty()) {
                 try { ai.setSalePrice(new BigDecimal(priceObj.toString())); }
-                catch (NumberFormatException e) { throw new RuntimeException("Giá bán không hợp lệ"); }
+                catch (NumberFormatException e) { throw new IllegalArgumentException("Giá bán không hợp lệ"); }
             } else {
                 ai.setSalePrice(null);
             }
@@ -587,32 +902,17 @@ public class MachineService {
             String touch = updates.get("touchscreen") != null ? updates.get("touchscreen").toString() : "";
             String screenSize = updates.get("screenSize") != null ? updates.get("screenSize").toString() : "";
 
-            com.qkshop.tonkho.catalog.Brand brandObj = catalogService.findOrCreateBrand(brandName);
-            com.qkshop.tonkho.core.enums.SegmentCode segmentCode = com.qkshop.tonkho.core.enums.SegmentCode.OFFICE;
-            if (!segmentStr.isEmpty()) {
-                String segStr = segmentStr.toUpperCase();
-                if (segStr.contains("VĂN PHÒNG") || segStr.equals("OFFICE")) segmentCode = com.qkshop.tonkho.core.enums.SegmentCode.OFFICE;
-                else if (segStr.contains("GAMING")) segmentCode = com.qkshop.tonkho.core.enums.SegmentCode.GAMING;
-                else if (segStr.contains("MÁY TRẠM") || segStr.contains("WORKSTATION") || segStr.contains("ĐỒ HỌA")) segmentCode = com.qkshop.tonkho.core.enums.SegmentCode.WORKSTATION;
-                else if (segStr.contains("MACBOOK")) segmentCode = com.qkshop.tonkho.core.enums.SegmentCode.MACBOOK;
-                else {
-                    try { segmentCode = com.qkshop.tonkho.core.enums.SegmentCode.valueOf(segStr); } catch (Exception e) {}
-                }
-            }
-            
-            // Re-link Pattern: Tìm hoặc tạo cấu hình chuẩn mục tiêu, chuyển con trỏ config của máy
-            // Tuyệt đối không sửa Entity Brand / ModelLine dùng chung để không làm biến dạng các máy khác
-            com.qkshop.tonkho.catalog.ModelLine mlObj = catalogService.findOrCreateModelLine(brandObj, productLine, segmentCode);
-            com.qkshop.tonkho.catalog.Platform platObj = catalogService.findOrCreatePlatform(mlObj, modelFull);
-            com.qkshop.tonkho.catalog.VariantV2 varObj = catalogService.findOrCreateVariant(platObj, cpu, gpu, touch, screenSize);
-            com.qkshop.tonkho.sale.SalesConfig cfgObj = catalogService.findOrCreateConfig(varObj, ram, ssd);
+            ResolvedCatalogTarget target = resolveTargetConfig(
+                    brandName, productLine, segmentStr, modelFull,
+                    cpu, gpu, ram, ssd, touch, screenSize, false
+            );
 
-            ai.setConfig(cfgObj);
-            ai.setSourceModelText(modelFull);
+            ai.setConfig(target.config());
+            ai.setSourceModelText(target.cleanedModelText());
 
             serialRegistryRepository.findBySerialKey(key).ifPresent(sr -> {
-                sr.setCurrentConfig(cfgObj);
-                sr.setBrandId(brandObj.getBrandId());
+                sr.setCurrentConfig(target.config());
+                sr.setBrandId(target.brand().getBrandId());
                 serialRegistryRepository.save(sr);
             });
         }
@@ -721,6 +1021,8 @@ public class MachineService {
                     .initialStatus(bulkRequest.getCommonConfig().getInitialStatus())
                     .importDate(bulkRequest.getCommonConfig().getImportDate())
                     .warrantyPeriod(bulkRequest.getCommonConfig().getWarrantyPeriod())
+                    .warrantyExpiry(bulkRequest.getCommonConfig().getWarrantyExpiry())
+                    .batchId(bulkRequest.getCommonConfig().getBatchId())
                     .build();
 
             try {
@@ -783,6 +1085,9 @@ public class MachineService {
                             .price(parseBigDecimal(getCellValueAsString(currentRow.getCell(12))))
                             .importDate(getCellValueAsString(currentRow.getCell(13)))
                             .warrantyPeriod(getCellValueAsString(currentRow.getCell(14)))
+                            .screenSize(getCellValueAsString(currentRow.getCell(15)))
+                            .warrantyExpiry(parseExcelLocalDate(getCellValueAsString(currentRow.getCell(16))))
+                            .notes(getCellValueAsString(currentRow.getCell(17)))
                             .build();
 
                     txTemplate.executeWithoutResult(status -> importSingleMachine(req, username));
@@ -840,7 +1145,9 @@ public class MachineService {
                     seenSerials.add(trimmedSerial);
 
                     String brand = getCellValueAsString(currentRow.getCell(1));
+                    String productLine = getCellValueAsString(currentRow.getCell(2));
                     String modelFull = getCellValueAsString(currentRow.getCell(3));
+                    String segment = getCellValueAsString(currentRow.getCell(4));
                     String cpu = getCellValueAsString(currentRow.getCell(5));
                     String gpu = getCellValueAsString(currentRow.getCell(6));
                     String ram = getCellValueAsString(currentRow.getCell(7));
@@ -851,26 +1158,33 @@ public class MachineService {
                     BigDecimal price = parseBigDecimal(getCellValueAsString(currentRow.getCell(12)));
                     String importDate = getCellValueAsString(currentRow.getCell(13));
                     String warrantyPeriod = getCellValueAsString(currentRow.getCell(14));
+                    String screenSize = getCellValueAsString(currentRow.getCell(15));
+                    java.time.LocalDate warrantyExpiry = parseExcelLocalDate(getCellValueAsString(currentRow.getCell(16)));
+                    String notes = getCellValueAsString(currentRow.getCell(17));
 
-                    String configKey = String.format("%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s",
-                            brand, modelFull, cpu, gpu, ram, ssd, touchscreen, price, initialStatus, importDate, warrantyPeriod);
+                    String configKey = String.format("%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s",
+                            brand, productLine, modelFull, segment, cpu, gpu, ram, ssd, touchscreen, screenSize,
+                            importType, initialStatus, price, importDate, warrantyPeriod, warrantyExpiry, notes);
 
                     Map<String, Object> machine = new HashMap<>();
                     machine.put("serial", trimmedSerial);
                     machine.put("brand", brand);
-                    machine.put("productLine", getCellValueAsString(currentRow.getCell(2)));
+                    machine.put("productLine", productLine);
                     machine.put("modelFull", modelFull);
-                    machine.put("segment", getCellValueAsString(currentRow.getCell(4)));
+                    machine.put("segment", segment);
                     machine.put("cpu", cpu);
                     machine.put("gpu", gpu);
                     machine.put("ram", ram);
                     machine.put("ssd", ssd);
                     machine.put("touchscreen", touchscreen);
+                    machine.put("screenSize", screenSize);
                     machine.put("importType", importType);
                     machine.put("initialStatus", initialStatus);
                     machine.put("price", price);
                     machine.put("importDate", importDate);
                     machine.put("warrantyPeriod", warrantyPeriod);
+                    machine.put("warrantyExpiry", warrantyExpiry != null ? warrantyExpiry.toString() : null);
+                    machine.put("notes", notes);
                     machine.put("configKey", configKey);
                     validMachines.add(machine);
 
@@ -933,7 +1247,7 @@ public class MachineService {
             SalesConfig cfg = ai.getConfig();
             detail.put("ram", cfg.getRamCode());
             detail.put("ssd", cfg.getSsdCode());
-            detail.put("configDisplayName", cfg.getDisplayName());
+            detail.put("configDisplayName", CatalogService.ensureTouchInDisplayName(cfg));
             if (cfg.getVariant() != null) {
                 detail.put("cpu", cfg.getVariant().getCpuCode());
                 detail.put("gpu", cfg.getVariant().getGpuCode());
@@ -980,7 +1294,7 @@ public class MachineService {
             SalesConfig cfg = cc.getConfig();
             detail.put("ram", cfg.getRamCode());
             detail.put("ssd", cfg.getSsdCode());
-            detail.put("configDisplayName", cfg.getDisplayName());
+            detail.put("configDisplayName", CatalogService.ensureTouchInDisplayName(cfg));
             if (cfg.getVariant() != null) {
                 detail.put("cpu", cfg.getVariant().getCpuCode());
                 detail.put("gpu", cfg.getVariant().getGpuCode());
@@ -1004,11 +1318,31 @@ public class MachineService {
         return detail;
     }
 
+    private java.time.LocalDate parseExcelLocalDate(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return null;
+        String s = raw.trim();
+        try {
+            return java.time.LocalDate.parse(s);
+        } catch (Exception e1) {
+            try {
+                return java.time.LocalDate.parse(s, java.time.format.DateTimeFormatter.ofPattern("d/M/yyyy"));
+            } catch (Exception e2) {
+                return null;
+            }
+        }
+    }
+
     private String getCellValueAsString(org.apache.poi.ss.usermodel.Cell cell) {
         if (cell == null) return "";
         return switch (cell.getCellType()) {
             case STRING -> cell.getStringCellValue();
-            case NUMERIC -> String.valueOf((long) cell.getNumericCellValue());
+            case NUMERIC -> {
+                if (org.apache.poi.ss.usermodel.DateUtil.isCellDateFormatted(cell)) {
+                    java.time.LocalDate ld = cell.getLocalDateTimeCellValue().toLocalDate();
+                    yield ld.toString();
+                }
+                yield String.valueOf((long) cell.getNumericCellValue());
+            }
             case BOOLEAN -> String.valueOf(cell.getBooleanCellValue());
             default -> "";
         };
@@ -1021,7 +1355,7 @@ public class MachineService {
             org.apache.poi.ss.usermodel.Sheet sheet = workbook.createSheet("Template Nhập Máy");
             org.apache.poi.ss.usermodel.Row headerRow = sheet.createRow(0);
             
-            String[] headers = {"Serial", "Hãng", "Dòng máy", "Model đầy đủ", "Phân khúc", "CPU", "GPU", "RAM", "SSD", "Cảm ứng", "Nghiệp vụ nhập", "Trạng thái", "Giá bán", "Ngày nhập", "Bảo hành"};
+            String[] headers = {"Serial", "Hãng", "Dòng máy", "Model đầy đủ", "Phân khúc", "CPU", "GPU", "RAM", "SSD", "Cảm ứng", "Nghiệp vụ nhập", "Trạng thái", "Giá bán", "Ngày nhập", "Bảo hành", "Màn hình", "Hạn BH hãng", "Ghi chú"};
             for (int i = 0; i < headers.length; i++) {
                 org.apache.poi.ss.usermodel.Cell cell = headerRow.createCell(i);
                 cell.setCellValue(headers[i]);
@@ -1055,6 +1389,9 @@ public class MachineService {
                     }
                     row.createCell(13).setCellValue(req.getImportDate() != null ? req.getImportDate() : "");
                     row.createCell(14).setCellValue(req.getWarrantyPeriod() != null ? req.getWarrantyPeriod() : "");
+                    row.createCell(15).setCellValue(req.getScreenSize() != null ? req.getScreenSize() : "");
+                    row.createCell(16).setCellValue(req.getWarrantyExpiry() != null ? req.getWarrantyExpiry().toString() : "");
+                    row.createCell(17).setCellValue(req.getNotes() != null ? req.getNotes() : "");
                 }
             }
 

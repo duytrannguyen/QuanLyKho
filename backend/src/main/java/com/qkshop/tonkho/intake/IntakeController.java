@@ -84,4 +84,20 @@ public class IntakeController {
             return ResponseEntity.internalServerError().body(ApiResponse.error("INTERNAL_ERROR", e.getMessage()));
         }
     }
+
+    @PostMapping("/batch/check-serials")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('IMPORT_MACHINE')")
+    public ResponseEntity<ApiResponse<java.util.Map<String, java.util.Map<String, Object>>>> checkBatchSerials(
+            @RequestBody java.util.Map<String, Object> payload) {
+        @SuppressWarnings("unchecked")
+        java.util.List<String> serials = payload != null && payload.get("serials") instanceof java.util.List
+                ? (java.util.List<String>) payload.get("serials")
+                : java.util.Collections.emptyList();
+        String importType = payload != null && payload.get("importType") != null
+                ? String.valueOf(payload.get("importType"))
+                : "PURCHASE";
+
+        java.util.Map<String, java.util.Map<String, Object>> result = intakeService.checkBatchSerials(serials, importType);
+        return ResponseEntity.ok(ApiResponse.okWithMessage("Đối chiếu danh sách serial hoàn tất", result));
+    }
 }

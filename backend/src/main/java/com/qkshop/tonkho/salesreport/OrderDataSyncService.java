@@ -564,7 +564,7 @@ public class OrderDataSyncService {
         List<RepairOrderItem> items = order.getItems() != null ? order.getItems() : Collections.emptyList();
         String servicesSummary = !items.isEmpty()
                 ? items.stream().map(RepairOrderItem::getServiceName).collect(Collectors.joining(", "))
-                : order.getDeviceModel();
+                : (hasText(order.getIntakeCondition()) ? ("Kiểm tra: " + order.getIntakeCondition()) : "Chờ kiểm tra / báo giá");
 
         SalesOrder so = salesOrderRepo.findByTransactionId(txnId)
                 .orElseGet(() -> SalesOrder.builder()
@@ -597,16 +597,19 @@ public class OrderDataSyncService {
             so.setOrderStatus("Hoàn tất");
             so.setPaymentStatus("Đã thanh toán");
             so.setNetRevenue(order.getTotalAmount() != null ? order.getTotalAmount() : BigDecimal.ZERO);
-            WarrantySummary ws = resolveRepairWarranty(items, sDate.toLocalDate());
+            LocalDate warrantyBase = order.getCompletedAt() != null
+                    ? order.getCompletedAt().toLocalDate()
+                    : sDate.toLocalDate();
+            WarrantySummary ws = resolveRepairWarranty(items, warrantyBase);
             so.setWarrantyPeriod(ws.period());
             so.setWarrantyExpiry(ws.expiry());
         } else {
             so.setOrderStatus("Đang tiếp nhận/sửa");
             so.setPaymentStatus("Chưa thanh toán");
             so.setNetRevenue(BigDecimal.ZERO);
-            WarrantySummary ws = resolveRepairWarranty(items, sDate.toLocalDate());
-            so.setWarrantyPeriod(ws.period());
-            so.setWarrantyExpiry(ws.expiry());
+            WarrantySummary ws = resolveRepairWarranty(items, null);
+            so.setWarrantyPeriod(items.isEmpty() ? "Chờ kiểm tra" : ws.period());
+            so.setWarrantyExpiry(null);
         }
 
         so.setProductName("Sửa chữa " + order.getDeviceModel() + ": " + servicesSummary);

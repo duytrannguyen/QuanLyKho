@@ -25,10 +25,25 @@ public interface RepairOrderRepository extends JpaRepository<RepairOrder, Long> 
            "OR LOWER(r.orderCode) LIKE LOWER(CONCAT('%', :keyword, '%')) " +
            "OR LOWER(r.deviceModel) LIKE LOWER(CONCAT('%', :keyword, '%')) " +
            "OR (r.deviceSerial IS NOT NULL AND LOWER(r.deviceSerial) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
+           "OR (r.sourceOrderCode IS NOT NULL AND LOWER(r.sourceOrderCode) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
+           "OR (r.warrantyClassificationNote IS NOT NULL AND LOWER(r.warrantyClassificationNote) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
            "ORDER BY r.createdDate DESC")
     List<RepairOrder> searchOrders(@Param("keyword") String keyword);
 
     List<RepairOrder> findByDeviceSerialIgnoreCaseOrderByCreatedDateDesc(String deviceSerial);
+
+    @Query("""
+        SELECT DISTINCT r FROM RepairOrder r
+        LEFT JOIN FETCH r.items
+        WHERE (:hasSerials = true AND r.deviceSerial IS NOT NULL AND UPPER(TRIM(r.deviceSerial)) IN :upperSerials)
+           OR (:hasOrderCodes = true AND r.sourceOrderCode IS NOT NULL AND UPPER(TRIM(r.sourceOrderCode)) IN :upperOrderCodes)
+        ORDER BY r.createdDate DESC, r.id DESC
+        """)
+    List<RepairOrder> findRepairHistoryBatch(
+            @Param("hasSerials") boolean hasSerials,
+            @Param("upperSerials") java.util.Collection<String> upperSerials,
+            @Param("hasOrderCodes") boolean hasOrderCodes,
+            @Param("upperOrderCodes") java.util.Collection<String> upperOrderCodes);
 
     @Query("SELECT DISTINCT r FROM RepairOrder r LEFT JOIN FETCH r.items WHERE r.orderCode IN :orderCodes")
     List<RepairOrder> findByOrderCodeInWithItems(@Param("orderCodes") java.util.Collection<String> orderCodes);

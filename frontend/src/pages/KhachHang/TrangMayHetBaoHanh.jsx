@@ -4,13 +4,15 @@ import {
   Clock, ShieldAlert, AlertCircle, Calendar, Search, 
   RefreshCw, Download, FileText, User, Phone, MessageSquare, 
   Copy, Check, ExternalLink, Laptop, Tag, ArrowRight, ChevronLeft, 
-  ChevronRight, Sparkles, Filter, CheckCircle2, X, Lock
+  ChevronRight, Sparkles, Filter, CheckCircle2, X, Lock, Wrench, History, ShieldCheck
 } from 'lucide-react';
 import { crmApi } from '../../api';
 import { useAuth } from '../../contexts/NguCanhXacThuc';
 import { useToast } from '../../contexts/notification/NguCanhThongBao';
-import { dinhDangTien, formatDate } from '../../utils/dinh_dang';
+import { dinhDangTien, formatDate, getIntakeWarrantyMeta } from '../../utils/dinh_dang';
 import ModalChiTietHoaDonCRM from './ModalChiTietHoaDonCRM';
+import ModalTiepNhanSuaChuaMayHetBH from './components/ModalTiepNhanSuaChuaMayHetBH';
+import ModalLichSuSuaChuaThietBi from './components/ModalLichSuSuaChuaThietBi';
 import PhanTrang from '../../components/common/PhanTrang';
 import BangLoading from '../../components/common/BangLoading';
 
@@ -20,6 +22,7 @@ export default function TrangMayHetBaoHanh() {
   const { showToast } = useToast();
   const canExport = hasPermission('EXPORT_DATA');
   const canCare = hasPermission('CRM_CARE|CRM_MANAGE');
+  const canRepair = hasPermission('SERVICE_REPAIR');
 
   // State dữ liệu & phân trang
   const [loading, setLoading] = useState(false);
@@ -36,6 +39,7 @@ export default function TrangMayHetBaoHanh() {
     expiredWithin30Days: 0,
     expired1To3Months: 0,
     expiredOver3Months: 0,
+    repairedExpiredCount: 0,
   });
   const [brands, setBrands] = useState([]);
 
@@ -44,10 +48,13 @@ export default function TrangMayHetBaoHanh() {
   const [debouncedKeyword, setDebouncedKeyword] = useState('');
   const [brand, setBrand] = useState('');
   const [range, setRange] = useState(''); // '' (Tất cả), 'LAST_30_DAYS', '1_TO_3_MONTHS', '3_TO_6_MONTHS', 'OVER_6_MONTHS'
+  const [repairFilter, setRepairFilter] = useState(''); // '' | 'HAS_REPAIR' | 'IN_REPAIR_NOW' | 'NO_REPAIR'
 
   // State tương tác & Modal
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [messagingOrder, setMessagingOrder] = useState(null);
+  const [repairIntakeOrder, setRepairIntakeOrder] = useState(null);
+  const [historyOrder, setHistoryOrder] = useState(null);
   const [copiedKey, setCopiedKey] = useState(null);
   const [exporting, setExporting] = useState(false);
 
@@ -87,6 +94,7 @@ export default function TrangMayHetBaoHanh() {
         keyword: debouncedKeyword,
         brand,
         range,
+        repairFilter,
         page,
         size,
       });
@@ -104,7 +112,7 @@ export default function TrangMayHetBaoHanh() {
     } finally {
       setLoading(false);
     }
-  }, [debouncedKeyword, brand, range, page, size]);
+  }, [debouncedKeyword, brand, range, repairFilter, page, size]);
 
   useEffect(() => {
     loadMetadata();
@@ -132,6 +140,7 @@ export default function TrangMayHetBaoHanh() {
         keyword: debouncedKeyword,
         brand,
         range,
+        repairFilter,
       });
       const blob = new Blob([res], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -153,13 +162,25 @@ export default function TrangMayHetBaoHanh() {
     }
   };
 
+  const handleOpenRepairIntake = (orderItem) => {
+    if (!requirePermission('SERVICE_REPAIR', showToast, 'Tiếp nhận sửa chữa thiết bị hết hạn bảo hành')) return;
+    setRepairIntakeOrder(orderItem);
+  };
+
   // Xử lý bộ lọc mốc thời gian nhanh
   const RANGE_OPTIONS = [
-    { value: '', label: 'Tất cả mốc' },
+    { value: '', label: 'Tất cả mốc quá hạn' },
     { value: 'LAST_30_DAYS', label: 'Mới hết hạn (< 30 ngày)', badge: summary.expiredWithin30Days },
     { value: '1_TO_3_MONTHS', label: 'Hết hạn 1 - 3 tháng', badge: summary.expired1To3Months },
     { value: '3_TO_6_MONTHS', label: 'Hết hạn 3 - 6 tháng' },
     { value: 'OVER_6_MONTHS', label: 'Hết hạn trên 6 tháng' },
+  ];
+
+  const REPAIR_FILTER_OPTIONS = [
+    { value: '', label: 'Tất cả lịch sử sửa chữa' },
+    { value: 'HAS_REPAIR', label: `Đã từng sửa chữa (${summary.repairedExpiredCount || 0})` },
+    { value: 'IN_REPAIR_NOW', label: 'Đang sửa chữa tại shop' },
+    { value: 'NO_REPAIR', label: 'Chưa phát sinh sửa chữa' },
   ];
 
   return (
@@ -171,24 +192,57 @@ export default function TrangMayHetBaoHanh() {
           <div className="d-flex align-items-center gap-2 mb-1">
             <span className="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle d-inline-flex align-items-center gap-1 px-2.5 py-1 rounded-pill small fw-semibold">
               <Clock size={13} />
-              <span>Hậu Mãi & Bảo Dưỡng</span>
+              <span>Hậu Mãi, Bảo Dưỡng & Sửa Chữa Sau BH</span>
             </span>
             <span className="text-secondary small">/</span>
             <span className="text-secondary small fw-medium">Danh mục Khách hàng</span>
           </div>
-          <h4 className="fw-bolder text-dark mb-0 d-flex align-items-center gap-2">
+          <h4 className="fw-bolder text-dark mb-0 d-flex align-items-center gap-2 flex-wrap">
             <span>Thiết Bị Hết Hạn Bảo Hành</span>
             <span className="badge bg-secondary bg-opacity-15 text-dark rounded-pill fs-6 px-2.5 py-0.5">
               {summary.totalExpired || totalElements} máy
             </span>
+            {summary.repairedExpiredCount > 0 && (
+              <span
+                role="button"
+                onClick={() => {
+                  setRepairFilter((prev) => (prev === 'HAS_REPAIR' ? '' : 'HAS_REPAIR'));
+                  setPage(0);
+                }}
+                className={`badge rounded-pill px-2.5 py-1 d-inline-flex align-items-center gap-1 fw-semibold ${
+                  repairFilter === 'HAS_REPAIR'
+                    ? 'bg-primary text-white'
+                    : 'bg-primary bg-opacity-10 text-primary border border-primary-subtle'
+                }`}
+                style={{ fontSize: '0.75rem', cursor: 'pointer' }}
+                title="Nhấn để lọc các máy hết hạn BH đã từng tiếp nhận sửa chữa"
+              >
+                <Wrench size={12} />
+                <span>Đã tiếp nhận sửa chữa: {summary.repairedExpiredCount} máy</span>
+              </span>
+            )}
           </h4>
           <p className="text-secondary small mb-0 mt-1">
-            Theo dõi chi tiết thời hạn bảo hành từng máy theo ngày bán để chủ động liên hệ mời bảo dưỡng, nâng cấp và thu cũ đổi mới.
+            Các sản phẩm đã hết hạn bảo hành vẫn tiếp nhận sửa chữa, bảo dưỡng bình thường và lưu trữ đầy đủ lịch sử sửa chữa kèm phân loại cụ thể (còn hạn bảo hành, hết hạn bảo hành hoặc máy làm dịch vụ).
           </p>
         </div>
 
         {/* Nút hành động */}
         <div className="d-flex align-items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            className="btn btn-primary rounded-pill d-inline-flex align-items-center gap-1.5 px-3 py-1.5 small fw-semibold shadow-2xs"
+            onClick={() => {
+              if (!requirePermission('SERVICE_REPAIR', showToast, 'Mở trang Quản lý Sửa chữa & Dịch vụ')) return;
+              navigate('/dich-vu-sua-chua?prefillWarrantyType=SERVICE_MACHINE');
+            }}
+            title={canRepair ? 'Tạo phiếu tiếp nhận máy làm dịch vụ mới' : 'Yêu cầu quyền: Tiếp nhận & Xử lý phiếu sửa chữa'}
+          >
+            <Wrench size={14} />
+            <span>Tiếp nhận máy làm dịch vụ</span>
+            {!canRepair && <Lock size={12} className="text-warning" />}
+          </button>
+
           <button
             type="button"
             className="btn btn-white bg-white border shadow-2xs text-secondary rounded-pill d-inline-flex align-items-center gap-1.5 px-3 py-1.5 small fw-medium hover-primary"
@@ -322,7 +376,7 @@ export default function TrangMayHetBaoHanh() {
         <div className="row g-2.5 align-items-center">
           
           {/* Ô tìm kiếm */}
-          <div className="col-12 col-md-5 col-lg-4">
+          <div className="col-12 col-md-4 col-lg-3">
             <div className="input-group input-group-sm">
               <span className="input-group-text bg-light border-end-0 text-secondary">
                 <Search size={14} />
@@ -347,7 +401,7 @@ export default function TrangMayHetBaoHanh() {
           </div>
 
           {/* Lọc Hãng (Brand) */}
-          <div className="col-6 col-md-3 col-lg-2">
+          <div className="col-6 col-md-2 col-lg-2">
             <select
               className="form-select form-select-sm bg-light"
               value={brand}
@@ -361,7 +415,7 @@ export default function TrangMayHetBaoHanh() {
           </div>
 
           {/* Lọc Mốc thời gian */}
-          <div className="col-6 col-md-4 col-lg-3">
+          <div className="col-6 col-md-3 col-lg-2">
             <select
               className="form-select form-select-sm bg-light"
               value={range}
@@ -375,8 +429,23 @@ export default function TrangMayHetBaoHanh() {
             </select>
           </div>
 
+          {/* Lọc Lịch sử sửa chữa */}
+          <div className="col-12 col-md-3 col-lg-2">
+            <select
+              className="form-select form-select-sm bg-light"
+              value={repairFilter}
+              onChange={(e) => { setRepairFilter(e.target.value); setPage(0); }}
+            >
+              {REPAIR_FILTER_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Nút reset bộ lọc */}
-          {(keyword || brand || range) && (
+          {(keyword || brand || range || repairFilter) && (
             <div className="col-auto">
               <button
                 type="button"
@@ -386,6 +455,7 @@ export default function TrangMayHetBaoHanh() {
                   setKeyword('');
                   setBrand('');
                   setRange('');
+                  setRepairFilter('');
                   setPage(0);
                 }}
               >
@@ -415,21 +485,22 @@ export default function TrangMayHetBaoHanh() {
           <table className="table table-hover table-borderless align-middle mb-0">
             <thead className="table-light border-bottom">
               <tr>
-                <th className="py-2.5 text-center text-secondary fw-semibold" style={{ width: '5%' }}>STT</th>
-                <th className="py-2.5 text-secondary fw-semibold" style={{ width: '13%' }}>Mã đơn & Ngày mua</th>
-                <th className="py-2.5 text-secondary fw-semibold" style={{ width: '20%' }}>Khách hàng & SĐT</th>
-                <th className="py-2.5 text-secondary fw-semibold" style={{ width: '26%' }}>Thiết bị & Cấu hình</th>
-                <th className="py-2.5 text-secondary fw-semibold text-center" style={{ width: '15%' }}>Hạn bảo hành & Quá hạn</th>
-                <th className="py-2.5 text-secondary fw-semibold text-end" style={{ width: '10%' }}>Giá trị đơn</th>
-                <th className="py-2.5 text-secondary fw-semibold text-center" style={{ width: '11%' }}>Thao tác</th>
+                <th className="py-2.5 text-center text-secondary fw-semibold" style={{ width: '4%' }}>STT</th>
+                <th className="py-2.5 text-secondary fw-semibold" style={{ width: '11%' }}>Mã đơn & Ngày mua</th>
+                <th className="py-2.5 text-secondary fw-semibold" style={{ width: '17%' }}>Khách hàng & SĐT</th>
+                <th className="py-2.5 text-secondary fw-semibold" style={{ width: '21%' }}>Thiết bị & Cấu hình</th>
+                <th className="py-2.5 text-secondary fw-semibold text-center" style={{ width: '13%' }}>Hạn bảo hành & Quá hạn</th>
+                <th className="py-2.5 text-secondary fw-semibold" style={{ width: '16%' }}>Lịch sử sửa chữa & Phân loại</th>
+                <th className="py-2.5 text-secondary fw-semibold text-end" style={{ width: '8%' }}>Giá trị đơn</th>
+                <th className="py-2.5 text-secondary fw-semibold text-center" style={{ width: '10%' }}>Thao tác</th>
               </tr>
             </thead>
             <tbody className="border-top-0">
               {loading ? (
-                <BangLoading colSpan={7} message="Đang tải danh sách thiết bị hết hạn bảo hành..." />
+                <BangLoading colSpan={8} message="Đang tải danh sách thiết bị hết hạn bảo hành..." />
               ) : orders.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-5 text-muted">
+                  <td colSpan={8} className="text-center py-5 text-muted">
                     <Clock size={32} className="text-secondary opacity-40 mb-2" />
                     <div className="fw-semibold">Không tìm thấy thiết bị nào phù hợp.</div>
                     <small className="text-secondary">Hãy thử thay đổi từ khóa tìm kiếm hoặc mốc thời gian lọc.</small>
@@ -438,6 +509,10 @@ export default function TrangMayHetBaoHanh() {
               ) : orders.map((o, idx) => {
                 const cleanPhone = (o.customerPhone || '').replace(/\D/g, '');
                 const days = o.daysExpired;
+                const repairCount = Number(o.repairCount || 0);
+                const lastIntakeMeta = o.lastIntakeWarrantyType
+                  ? getIntakeWarrantyMeta(o.lastIntakeWarrantyType)
+                  : null;
 
                 return (
                   <tr 
@@ -582,6 +657,67 @@ export default function TrangMayHetBaoHanh() {
                       </div>
                     </td>
 
+                    {/* Lịch sử sửa chữa & Phân loại lúc tiếp nhận */}
+                    <td onClick={(e) => e.stopPropagation()}>
+                      {repairCount > 0 ? (
+                        <div
+                          role="button"
+                          onClick={() => setHistoryOrder(o)}
+                          className="p-1.5 rounded-3 border bg-light hover-shadow transition-all"
+                          title="Nhấn để xem toàn bộ lịch sử tiếp nhận & sửa chữa của thiết bị"
+                        >
+                          <div className="d-flex align-items-center justify-content-between gap-1 flex-wrap">
+                            <span className="badge bg-primary text-white rounded-pill px-2 py-0.5 d-inline-flex align-items-center gap-1" style={{ fontSize: '0.68rem' }}>
+                              <Wrench size={10} />
+                              <span>Đã sửa {repairCount} lần</span>
+                            </span>
+                            {(o.lastRepairStatus === 'RECEIVED' || o.lastRepairStatus === 'IN_REPAIR') && (
+                              <span className="badge bg-warning text-dark rounded-pill px-1.5 py-0.5" style={{ fontSize: '0.65rem' }}>
+                                {o.lastRepairStatus === 'IN_REPAIR' ? 'Đang sửa' : 'Mới nhận'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="d-flex flex-wrap align-items-center gap-1 mt-1" style={{ fontSize: '0.68rem' }}>
+                            {o.inWarrantyRepairCount > 0 && (
+                              <span className="text-success fw-semibold">Còn BH: {o.inWarrantyRepairCount}</span>
+                            )}
+                            {o.inWarrantyRepairCount > 0 && (o.outOfWarrantyRepairCount > 0 || o.serviceMachineRepairCount > 0) && (
+                              <span className="text-muted">•</span>
+                            )}
+                            {o.outOfWarrantyRepairCount > 0 && (
+                              <span className="text-danger fw-semibold">Hết BH: {o.outOfWarrantyRepairCount}</span>
+                            )}
+                            {o.outOfWarrantyRepairCount > 0 && o.serviceMachineRepairCount > 0 && (
+                              <span className="text-muted">•</span>
+                            )}
+                            {o.serviceMachineRepairCount > 0 && (
+                              <span className="text-info-emphasis fw-semibold">Dịch vụ: {o.serviceMachineRepairCount}</span>
+                            )}
+                          </div>
+                          {lastIntakeMeta && (
+                            <div className="text-muted text-truncate mt-0.5" style={{ maxWidth: '210px', fontSize: '0.68rem' }} title={lastIntakeMeta.label}>
+                              Gần nhất ({formatDate(o.lastRepairDate)}): {lastIntakeMeta.shortLabel}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="d-flex flex-column align-items-start gap-1">
+                          <span className="text-muted small" style={{ fontSize: '0.73rem' }}>
+                            Chưa có lịch sử sửa chữa
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-link p-0 text-primary text-decoration-none fw-semibold d-inline-flex align-items-center gap-1"
+                            style={{ fontSize: '0.72rem' }}
+                            onClick={() => handleOpenRepairIntake(o)}
+                          >
+                            <Wrench size={11} />
+                            <span>+ Tiếp nhận sửa chữa</span>
+                          </button>
+                        </div>
+                      )}
+                    </td>
+
                     {/* Doanh thu */}
                     <td className="text-end text-nowrap">
                       <span className="fw-bold text-dark font-monospace" style={{ fontSize: '0.85rem' }}>
@@ -591,8 +727,38 @@ export default function TrangMayHetBaoHanh() {
 
                     {/* Thao tác */}
                     <td className="text-center" onClick={(e) => e.stopPropagation()}>
-                      <div className="d-inline-flex align-items-center gap-1">
+                      <div className="d-inline-flex align-items-center gap-1 flex-wrap justify-content-center">
                         
+                        {/* Nút Tiếp nhận sửa chữa (Cho phép tiếp nhận máy hết hạn BH kèm phân loại) */}
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary p-1.5 px-2 rounded-3 shadow-2xs d-inline-flex align-items-center gap-1"
+                          title={canRepair ? 'Tiếp nhận sửa chữa / bảo dưỡng máy hết hạn bảo hành & ghi nhận phân loại' : 'Yêu cầu quyền: Tiếp nhận & Xử lý phiếu sửa chữa'}
+                          onClick={() => handleOpenRepairIntake(o)}
+                        >
+                          <Wrench size={13} />
+                          <span className="d-none d-xxl-inline" style={{ fontSize: '0.72rem' }}>Nhận sửa</span>
+                          {!canRepair && <Lock size={10} className="text-warning" />}
+                        </button>
+
+                        {/* Nút Xem lịch sử sửa chữa */}
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-secondary p-1.5 rounded-3 shadow-2xs position-relative"
+                          title="Xem lịch sử sửa chữa & phân loại lúc tiếp nhận"
+                          onClick={() => setHistoryOrder(o)}
+                        >
+                          <History size={13} />
+                          {repairCount > 0 && (
+                            <span
+                              className="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger"
+                              style={{ fontSize: '0.58rem', padding: '2px 4px' }}
+                            >
+                              {repairCount}
+                            </span>
+                          )}
+                        </button>
+
                         {/* Nút Tin nhắn mẫu hậu mãi */}
                         <button
                           type="button"
@@ -665,10 +831,42 @@ export default function TrangMayHetBaoHanh() {
         <ModalChiTietHoaDonCRM
           order={selectedOrder}
           onClose={() => setSelectedOrder(null)}
+          onReceiveRepair={(ord) => {
+            setSelectedOrder(null);
+            handleOpenRepairIntake(ord);
+          }}
         />
       )}
 
-      {/* 7. Modal Mẫu Tin Nhắn Chăm Sóc Hậu Mãi */}
+      {/* 7. Modal Tiếp Nhận Sửa Chữa & Ghi Nhận Lịch Sử Phân Loại */}
+      {repairIntakeOrder && (
+        <ModalTiepNhanSuaChuaMayHetBH
+          order={repairIntakeOrder}
+          onClose={() => setRepairIntakeOrder(null)}
+          onSuccess={() => {
+            loadMetadata();
+            loadOrders();
+          }}
+        />
+      )}
+
+      {/* 8. Modal Lịch Sử Sửa Chữa Thiết Bị */}
+      {historyOrder && (
+        <ModalLichSuSuaChuaThietBi
+          order={historyOrder}
+          onClose={() => setHistoryOrder(null)}
+          onCreateNewRepair={(ord) => {
+            setHistoryOrder(null);
+            handleOpenRepairIntake(ord);
+          }}
+          onHistoryChanged={() => {
+            loadMetadata();
+            loadOrders();
+          }}
+        />
+      )}
+
+      {/* 9. Modal Mẫu Tin Nhắn Chăm Sóc Hậu Mãi */}
       {messagingOrder && (
         <ModalTinNhanHauMai
           order={messagingOrder}

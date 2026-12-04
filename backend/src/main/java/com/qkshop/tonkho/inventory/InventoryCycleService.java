@@ -5,6 +5,7 @@ import com.qkshop.tonkho.catalog.VariantV2Repository;
 import com.qkshop.tonkho.machine.SerialRegistryRepository;
 import com.qkshop.tonkho.sync.CommandLedgerRepository;
 import com.qkshop.tonkho.sync.CommandLedger;
+import com.qkshop.tonkho.catalog.CatalogService;
 import com.qkshop.tonkho.catalog.VariantV2;
 import com.qkshop.tonkho.sale.SalesConfig;
 import com.qkshop.tonkho.inventory.dto.InventoryVariantV2DTO;
@@ -40,6 +41,7 @@ public class InventoryCycleService {
     private final com.qkshop.tonkho.part.PartService partService;
     private final com.qkshop.tonkho.salesreport.OrderDataSyncService orderDataSyncService;
     private final com.qkshop.tonkho.core.service.InvoiceCodeService invoiceCodeService;
+    private final com.qkshop.tonkho.catalog.CatalogService catalogService;
 
     /**
      * Tra cứu theo VariantV2.
@@ -75,12 +77,13 @@ public class InventoryCycleService {
             VariantV2 variant = config != null ? config.getVariant() : null;
 
             // Filter by text query
+            String effectiveConfigName = config != null ? CatalogService.ensureTouchInDisplayName(config) : null;
             if (StringUtils.hasText(query)) {
                 String q = query.trim().toLowerCase();
                 boolean match = ai.getSerialKey().toLowerCase().contains(q)
                         || (variant != null && variant.getVariantName() != null && variant.getVariantName().toLowerCase().contains(q))
                         || (ai.getSourceModelText() != null && ai.getSourceModelText().toLowerCase().contains(q))
-                        || (config != null && config.getDisplayName() != null && config.getDisplayName().toLowerCase().contains(q))
+                        || (effectiveConfigName != null && effectiveConfigName.toLowerCase().contains(q))
                         || (config != null && config.getConfigId() != null && config.getConfigId().toLowerCase().contains(q))
                         || (variant != null && variant.getPlatform() != null && variant.getPlatform().getPlatformCode() != null && variant.getPlatform().getPlatformCode().toLowerCase().contains(q))
                         || (variant != null && variant.getPlatform() != null && variant.getPlatform().getDisplayName() != null && variant.getPlatform().getDisplayName().toLowerCase().contains(q))
@@ -117,7 +120,7 @@ public class InventoryCycleService {
                         .status(m.getState().name())
                         .price(m.getSalePrice())
                         .configId(m.getConfig() != null ? m.getConfig().getConfigId() : null)
-                        .configName(m.getConfig() != null ? m.getConfig().getDisplayName() : null)
+                        .configName(m.getConfig() != null ? CatalogService.ensureTouchInDisplayName(m.getConfig()) : null)
                         .ram(m.getConfig() != null ? m.getConfig().getRamCode() : null)
                         .ssd(m.getConfig() != null ? m.getConfig().getSsdCode() : null)
                         .notes(m.getNote())
@@ -320,6 +323,7 @@ public class InventoryCycleService {
                     if (ai.getConfig().getVariant() != null) {
                         if (ai.getConfig().getVariant().getCpuCode() != null) specs.add(ai.getConfig().getVariant().getCpuCode());
                         if (ai.getConfig().getVariant().getGpuCode() != null) specs.add(ai.getConfig().getVariant().getGpuCode());
+                        specs.add(CatalogService.formatTouchLabel(ai.getConfig().getVariant().getTouchFlag()));
                         if (ai.getConfig().getVariant().getScreenSize() != null) specs.add(ai.getConfig().getVariant().getScreenSize());
                     }
                 }
@@ -635,6 +639,7 @@ public class InventoryCycleService {
                     .collect(Collectors.toList()),
             "cpus", variants.stream()
                     .map(VariantV2::getCpuCode)
+                    .map(c -> catalogService != null ? catalogService.normalizeCpuCode(c) : (c != null ? c.trim() : ""))
                     .filter(c -> c != null && !c.isEmpty())
                     .distinct()
                     .collect(Collectors.toList()),

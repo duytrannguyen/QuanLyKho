@@ -2,11 +2,15 @@ import React, { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { 
   Wrench, Plus, Search, CheckCircle, RotateCcw, User, UserPlus, Phone, 
-  Laptop, Trash2, Printer, ShieldCheck, Edit3, X, AlertCircle, Eye, Cpu, List, FileText, XCircle
+  Laptop, Trash2, Printer, ShieldCheck, Edit3, X, AlertCircle, Eye, Cpu, List, FileText, XCircle, Clock
 } from 'lucide-react';
 import { useToast } from '../../contexts/notification/NguCanhThongBao';
 import { apiSuaChua, apiLinhKien } from '../../api';
-import { formatCurrency, parseCurrency, formatDate, getTodayDateString, getItemExpiryStatus, normalizePhoneInput, isValidVietnamPhone, taoThongTinKhachVangLai } from '../../utils/dinh_dang';
+import {
+  formatCurrency, parseCurrency, formatDate, getTodayDateString, getItemExpiryStatus,
+  normalizePhoneInput, isValidVietnamPhone, taoThongTinKhachVangLai,
+  INTAKE_WARRANTY_TYPES, getIntakeWarrantyMeta
+} from '../../utils/dinh_dang';
 import { printIntakeTicket, printPaymentInvoice } from '../../utils/inPhieuSuaChua';
 
 // ======================================================================
@@ -29,6 +33,13 @@ const StatusBadge = ({ status }) => {
 const OrderViewerModal = ({ order, type, onClose, onEdit, onStatusChange }) => {
   if (!order) return null;
   const isSuccess = type === 'SUCCESS';
+  const intakeMeta = getIntakeWarrantyMeta(
+    order.intakeWarrantyType,
+    order.items,
+    order.machineWarrantyExpiry,
+    order.createdDate
+  );
+  const IntakeIcon = intakeMeta.icon;
 
   return (
     <div className="modal show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1050 }}>
@@ -51,6 +62,16 @@ const OrderViewerModal = ({ order, type, onClose, onEdit, onStatusChange }) => {
               <div className="row g-3 small">
                 {!isSuccess && <div className="col-md-6 col-lg-3"><strong>Mã hóa đơn:</strong> <span className="badge bg-primary">{order.orderCode}</span></div>}
                 {!isSuccess && <div className="col-md-6 col-lg-3"><strong>Ngày nhận:</strong> {formatDate(order.createdDate)}</div>}
+                {!isSuccess && (
+                  <div className="col-md-6 col-lg-3">
+                    <strong>Bắt đầu tính BH:</strong>{' '}
+                    {order.status === 'COMPLETED' && order.completedAt ? (
+                      <span className="text-success fw-bold">{formatDate(order.completedAt)}</span>
+                    ) : (
+                      <span className="text-warning-emphasis fw-semibold">Chờ hoàn tất (TT 3)</span>
+                    )}
+                  </div>
+                )}
                 
                 <div className="col-md-6 col-lg-3"><strong>Khách hàng:</strong> {order.customerName}</div>
                 <div className="col-md-6 col-lg-3"><strong>Số điện thoại:</strong> <span className="text-dark fw-bold">{order.customerPhone}</span></div>
@@ -61,6 +82,28 @@ const OrderViewerModal = ({ order, type, onClose, onEdit, onStatusChange }) => {
                 
                 <div className="col-md-6 col-lg-3"><strong>Hẹn trả máy:</strong> <span className="text-danger fw-bold">{formatDate(order.promisedDate) || '—'}</span></div>
                 
+                <div className="col-12">
+                  <div className={`p-2.5 rounded-3 border d-flex flex-wrap justify-content-between align-items-center gap-2 ${
+                    intakeMeta.code === INTAKE_WARRANTY_TYPES.IN_WARRANTY
+                      ? 'bg-success bg-opacity-10 border-success-subtle'
+                      : intakeMeta.code === INTAKE_WARRANTY_TYPES.SERVICE_MACHINE
+                      ? 'bg-info bg-opacity-10 border-info-subtle'
+                      : 'bg-danger bg-opacity-10 border-danger-subtle'
+                  }`}>
+                    <div className="d-flex flex-wrap align-items-center gap-2">
+                      <span className={`badge rounded-pill px-2.5 py-1 d-inline-flex align-items-center gap-1 fw-bold ${intakeMeta.badgeClass}`}>
+                        <IntakeIcon size={13} />
+                        <span>{intakeMeta.label}</span>
+                      </span>
+                    </div>
+                    {order.machineWarrantyExpiry && (
+                      <span className="text-secondary small">
+                        Hạn BH gốc máy: <strong>{formatDate(order.machineWarrantyExpiry)}</strong>
+                      </span>
+                    )}
+                  </div>
+                </div>
+
                 {!isSuccess && <div className="col-md-6"><strong>Tình trạng lúc nhận:</strong> {order.intakeCondition || '—'}</div>}
                 {!isSuccess && <div className="col-md-6"><strong>Phụ kiện kèm:</strong> {order.accessoriesReceived || '—'}</div>}
                 {isSuccess && order.intakeCondition && <div className="col-md-6"><strong>Tình trạng lúc nhận:</strong> {order.intakeCondition}</div>}
@@ -107,8 +150,14 @@ const OrderViewerModal = ({ order, type, onClose, onEdit, onStatusChange }) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {order.items?.map((it, idx) => {
-                    const itExp = getItemExpiryStatus(it.warrantyExpiry, it.warrantyPeriod);
+                  {(!order.items || order.items.length === 0) ? (
+                    <tr>
+                      <td colSpan={isSuccess ? 6 : 7} className="text-center py-4 text-muted small">
+                        Chưa nhập dịch vụ / linh kiện thực hiện — có thể nhấn <strong>"Sửa đơn"</strong> để bổ sung sau khi kiểm tra xong.
+                      </td>
+                    </tr>
+                  ) : order.items.map((it, idx) => {
+                    const itExp = getItemExpiryStatus(it.warrantyExpiry, it.warrantyPeriod, order.status);
                     const ItExpIcon = itExp.icon;
                     return (
                       <tr key={idx}>
@@ -124,7 +173,9 @@ const OrderViewerModal = ({ order, type, onClose, onEdit, onStatusChange }) => {
                           ) : it.warrantyMonths > 0 ? ( <span className="badge bg-light text-dark border">{it.warrantyMonths} Tháng</span>
                           ) : ( <span className="badge bg-secondary-subtle text-secondary">Không BH</span> )}
                         </td>
-                        <td className="text-center fw-bold text-dark">{it.warrantyExpiry || '—'}</td>
+                        <td className="text-center fw-bold text-dark">
+                          {it.warrantyExpiry ? formatDate(it.warrantyExpiry) : (order.status === 'COMPLETED' ? '—' : <span className="text-warning-emphasis fw-semibold small">Chờ hoàn tất</span>)}
+                        </td>
                         {!isSuccess && (
                           <td className="pe-4 text-end">
                             <span className={`badge rounded-pill px-2 py-1 small ${itExp.badge}`}>
@@ -260,7 +311,12 @@ export default function TrangSuaChua() {
   const [technicianName, setTechnicianName] = useState('');
   const [createdDate, setCreatedDate] = useState(() => getTodayDateString());
   const [note, setNote] = useState('');
+  const [intakeWarrantyType, setIntakeWarrantyType] = useState(INTAKE_WARRANTY_TYPES.SERVICE_MACHINE);
+  const [machineWarrantyExpiry, setMachineWarrantyExpiry] = useState('');
+  const [sourceOrderCode, setSourceOrderCode] = useState('');
+
   const [activeFilterStatus, setActiveFilterStatus] = useState('ALL');
+  const [activeWarrantyFilter, setActiveWarrantyFilter] = useState('ALL');
 
   const [services, setServices] = useState([{ serviceName: '', sku: '', price: '', quantity: 1, warrantyPeriod: '1 Tháng', note: '' }]);
 
@@ -282,26 +338,48 @@ export default function TrangSuaChua() {
     if (params.get('prefillCustomer') || params.get('customer')) setCustomerName(params.get('prefillCustomer') || params.get('customer'));
     if (params.get('prefillPhone') || params.get('phone')) setCustomerPhone(params.get('prefillPhone') || params.get('phone'));
     if (params.get('prefillModel') || params.get('device')) setDeviceModel(params.get('prefillModel') || params.get('device'));
+    if (params.get('prefillSourceOrder')) setSourceOrderCode(params.get('prefillSourceOrder'));
+    if (params.get('prefillExpiry')) setMachineWarrantyExpiry(params.get('prefillExpiry'));
+    const pfWarrantyType = params.get('prefillWarrantyType');
+    if (
+      pfWarrantyType === INTAKE_WARRANTY_TYPES.IN_WARRANTY ||
+      pfWarrantyType === INTAKE_WARRANTY_TYPES.OUT_OF_WARRANTY ||
+      pfWarrantyType === INTAKE_WARRANTY_TYPES.SERVICE_MACHINE
+    ) {
+      setIntakeWarrantyType(pfWarrantyType);
+    }
   }, [location.state, location.search]);
 
   useEffect(() => {
-    if (!deviceSerial || !deviceSerial.trim()) {
+    const cleanSerial = (deviceSerial || '').trim();
+    const cleanSrcOrder = (sourceOrderCode || '').trim();
+    if (!cleanSerial && !cleanSrcOrder) {
       setWarrantyEligibility(null);
       return;
     }
     const timer = setTimeout(() => {
-      checkSerialEligibility(deviceSerial.trim(), customerPhone);
+      checkSerialEligibility(cleanSerial, customerPhone, createdDate, cleanSrcOrder);
     }, 450);
     return () => clearTimeout(timer);
-  }, [deviceSerial]);
+  }, [deviceSerial, createdDate, sourceOrderCode]);
 
-  const checkSerialEligibility = async (serial, phone) => {
-    if (!serial) return;
+  const checkSerialEligibility = async (serial, phone, intakeDateStr, orderCodeStr) => {
+    if (!serial && !orderCodeStr) return;
     setIsCheckingEligibility(true);
     try {
-      const res = await apiSuaChua.checkWarrantyEligibility(serial, phone);
+      const res = await apiSuaChua.checkWarrantyEligibility(serial, phone, intakeDateStr, orderCodeStr);
       const data = res.data?.data || res.data || null;
       setWarrantyEligibility(data);
+      if (data && !editingOrderId) {
+        if (!customerName.trim() && data.customerName) setCustomerName(data.customerName);
+        if (!customerPhone.trim() && data.customerPhone) setCustomerPhone(data.customerPhone);
+        if (!deviceModel.trim() && data.deviceModel) setDeviceModel(data.deviceModel);
+        if (data.warrantyExpiry) setMachineWarrantyExpiry(String(data.warrantyExpiry).slice(0, 10));
+        if (data.sourceOrderCode && !sourceOrderCode) setSourceOrderCode(data.sourceOrderCode);
+        if (data.suggestedIntakeWarrantyType) {
+          setIntakeWarrantyType(data.suggestedIntakeWarrantyType);
+        }
+      }
     } catch (e) {
       console.warn('Lỗi kiểm tra tính hợp lệ bảo hành:', e);
       setWarrantyEligibility(null);
@@ -349,7 +427,9 @@ export default function TrangSuaChua() {
     setEditingOrderId(null); setEditingOrderCode(''); setCustomerName(''); setCustomerPhone('');
     setDeviceModel(''); setDeviceSerial(''); setIntakeCondition(''); setAccessoriesReceived('');
     setPromisedDate(''); setOrderStatus('RECEIVED'); setTechnicianName(''); setCreatedDate(getTodayDateString());
-    setNote(''); setWarrantyEligibility(null); setServices([{ serviceName: '', price: '', quantity: 1, warrantyPeriod: '1 Tháng', note: '' }]);
+    setNote(''); setIntakeWarrantyType(INTAKE_WARRANTY_TYPES.SERVICE_MACHINE);
+    setMachineWarrantyExpiry(''); setSourceOrderCode('');
+    setWarrantyEligibility(null); setServices([{ serviceName: '', price: '', quantity: 1, warrantyPeriod: '1 Tháng', note: '' }]);
   };
 
   const handleEditOrder = (order) => {
@@ -358,6 +438,10 @@ export default function TrangSuaChua() {
     setDeviceModel(order.deviceModel || ''); setDeviceSerial(order.deviceSerial || ''); setIntakeCondition(order.intakeCondition || ''); setAccessoriesReceived(order.accessoriesReceived || '');
     setPromisedDate(order.promisedDate ? String(order.promisedDate).slice(0, 10) : ''); setOrderStatus(order.status || 'RECEIVED'); setTechnicianName(order.technicianName || '');
     setNote(order.note || ''); if (order.createdDate) setCreatedDate(order.createdDate.slice(0, 10));
+    const meta = getIntakeWarrantyMeta(order.intakeWarrantyType, order.items, order.machineWarrantyExpiry, order.createdDate);
+    setIntakeWarrantyType(meta.code);
+    setMachineWarrantyExpiry(order.machineWarrantyExpiry ? String(order.machineWarrantyExpiry).slice(0, 10) : '');
+    setSourceOrderCode(order.sourceOrderCode || '');
 
     if (order.items && order.items.length > 0) {
       setServices(order.items.map(it => ({
@@ -380,18 +464,22 @@ export default function TrangSuaChua() {
     if (!deviceModel.trim()) return showToast('Vui lòng nhập Tên máy', 'danger');
 
     const validServices = services.filter(s => (s.serviceName || '').trim().length > 0);
-    if (validServices.length === 0) return showToast('Nhập ít nhất 1 dịch vụ', 'danger');
 
     for (let i = 0; i < services.length; i++) {
       const s = services[i]; const sName = (s.serviceName || '').trim(); const wPeriod = (s.warrantyPeriod || '').trim(); const sNote = (s.note || '').trim();
-      if (!sName && !wPeriod && !sNote && services.length > 1) continue;
-      if (!sName) return showToast(`Dòng ${i + 1}: Vui lòng nhập Tên dịch vụ`, 'danger');
+      if (!sName) continue;
       if (!wPeriod) return showToast(`Dòng ${i + 1}: Bắt buộc nhập Bảo hành`, 'danger');
+      if (intakeWarrantyType !== INTAKE_WARRANTY_TYPES.IN_WARRANTY && wPeriod.toLowerCase().includes('theo bh')) {
+        return showToast(`Dòng ${i + 1}: Máy phân loại ${intakeWarrantyType === INTAKE_WARRANTY_TYPES.SERVICE_MACHINE ? 'Máy làm dịch vụ' : 'Hết hạn bảo hành'} nên không thể chọn "Theo BH máy". Vui lòng chọn thời hạn BH riêng cho dịch vụ/linh kiện!`, 'danger');
+      }
       if ((wPeriod.toLowerCase().includes('từ chối') || wPeriod.toLowerCase().includes('tu choi')) && !sNote) return showToast(`Dòng ${i + 1}: Từ chối bảo hành bắt buộc nhập ghi chú`, 'danger');
     }
 
     // Nếu máy đã thu lại về kho: Tuyệt đối từ chối tiếp nhận bảo hành miễn phí (0đ hoặc theo BH máy)
     if (warrantyEligibility?.isReturned) {
+      if (intakeWarrantyType === INTAKE_WARRANTY_TYPES.IN_WARRANTY) {
+        return showToast('Máy đã thu lại về kho, gói bảo hành cũ đã bị hủy. Chỉ được chọn phân loại Hết hạn bảo hành (sửa chữa tính phí)!', 'danger');
+      }
       for (let i = 0; i < validServices.length; i++) {
         const s = validServices[i];
         const sPrice = parseFloat(s.price) || 0;
@@ -412,6 +500,9 @@ export default function TrangSuaChua() {
         deviceSerial: deviceSerial ? deviceSerial.trim() : null, intakeCondition: intakeCondition ? intakeCondition.trim() : null,
         accessoriesReceived: accessoriesReceived ? accessoriesReceived.trim() : null, promisedDate: promisedDate || null,
         status: orderStatus || 'RECEIVED', technicianName: technicianName.trim(), createdDate, note: note.trim(),
+        intakeWarrantyType,
+        machineWarrantyExpiry: machineWarrantyExpiry || null,
+        sourceOrderCode: sourceOrderCode ? sourceOrderCode.trim() : null,
         services: validServices.map(s => {
           const periodText = s.warrantyPeriod ? String(s.warrantyPeriod).trim() : 'Không bảo hành';
           let calculatedMonths = 0; const lower = periodText.toLowerCase();
@@ -440,15 +531,24 @@ export default function TrangSuaChua() {
   const handleQuickStatusChange = async (orderId, newStatus) => {
     if (!orderId || !newStatus) return;
     try {
-      await apiSuaChua.updateOrderStatus(orderId, newStatus);
+      const res = await apiSuaChua.updateOrderStatus(orderId, newStatus);
+      const updatedOrder = res?.data?.data || res?.data;
       showToast(`Đã chuyển trạng thái: ${newStatus}`, 'success');
       fetchOrders();
-      if (selectedOrderDetail && selectedOrderDetail.id === orderId) setSelectedOrderDetail({ ...selectedOrderDetail, status: newStatus });
+      if (selectedOrderDetail && selectedOrderDetail.id === orderId) {
+        setSelectedOrderDetail(updatedOrder && updatedOrder.id ? updatedOrder : { ...selectedOrderDetail, status: newStatus });
+      }
     } catch (err) { showToast(err.userMessage || err.message || 'Lỗi cập nhật trạng thái', 'danger'); }
   };
 
   const totalAmount = services.reduce((sum, s) => sum + (parseFloat(s.price) || 0) * (parseInt(s.quantity) || 1), 0);
-  const filteredOrders = orders.filter(ord => activeFilterStatus === 'ALL' || (ord.status || 'RECEIVED') === activeFilterStatus);
+  const filteredOrders = orders.filter(ord => {
+    const matchStatus = activeFilterStatus === 'ALL' || (ord.status || 'RECEIVED') === activeFilterStatus;
+    if (!matchStatus) return false;
+    if (activeWarrantyFilter === 'ALL') return true;
+    const meta = getIntakeWarrantyMeta(ord.intakeWarrantyType, ord.items, ord.machineWarrantyExpiry, ord.createdDate);
+    return meta.code === activeWarrantyFilter;
+  });
 
   return (
     <div className="container-fluid py-4 bg-light min-vh-100">
@@ -550,10 +650,137 @@ export default function TrangSuaChua() {
                       </div>
                     </div>
                   )}
+
+                  {/* Banner Thông Tin Hạn Bảo Hành Khi Tra Cứu Được Máy Mua Tại Shop (Còn Hạn hoặc Đã Hết Hạn) */}
+                  {!warrantyEligibility?.isReturned && warrantyEligibility && (warrantyEligibility.status === 'EXPIRED' || warrantyEligibility.status === 'VALID') && (
+                    <div className="col-12">
+                      <div className={`alert d-flex align-items-start gap-3 p-3 rounded-3 shadow-2xs mb-0 ${
+                        warrantyEligibility.status === 'VALID'
+                          ? 'alert-success border border-success-subtle'
+                          : 'alert-warning border border-warning-subtle'
+                      }`}>
+                        {warrantyEligibility.status === 'VALID' ? (
+                          <ShieldCheck className="text-success flex-shrink-0 mt-0.5" size={22} />
+                        ) : (
+                          <Clock className="text-warning-emphasis flex-shrink-0 mt-0.5" size={22} />
+                        )}
+                        <div className="flex-grow-1 small">
+                          <div className="fw-bold text-dark d-flex flex-wrap align-items-center gap-2">
+                            <span>
+                              {warrantyEligibility.status === 'VALID'
+                                ? 'MÁY MUA TẠI SHOP — CÒN HẠN BẢO HÀNH GỐC'
+                                : 'MÁY MUA TẠI SHOP — ĐÃ HẾT HẠN BẢO HÀNH GỐC (VẪN TIẾP NHẬN SỬA CHỮA)'}
+                            </span>
+                            {warrantyEligibility.sourceOrderCode && (
+                              <span className="badge bg-white text-dark border font-monospace">
+                                Đơn gốc: {warrantyEligibility.sourceOrderCode}
+                              </span>
+                            )}
+                            {Number(warrantyEligibility.repairCount || 0) > 0 && (
+                              <span className="badge bg-primary text-white">
+                                Đã từng sửa {warrantyEligibility.repairCount} lần
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 text-dark">
+                            {warrantyEligibility.reason}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Khối Phân Loại Theo Lúc Tiếp Nhận (Còn Hạn BH / Hết Hạn BH / Máy Làm Dịch Vụ) */}
+                  <div className="col-12">
+                    <div className="p-3 rounded-3 border bg-light">
+                      <div className="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+                        <label className="form-label fw-bold text-dark small mb-0 d-flex align-items-center gap-1.5">
+                          <ShieldCheck size={16} className="text-primary" />
+                          <span>Phân loại theo lúc tiếp nhận *</span>
+                        </label>
+                        {machineWarrantyExpiry && (
+                          <span className="text-muted small" style={{ fontSize: '0.76rem' }}>
+                            Hạn BH gốc máy: <strong>{formatDate(machineWarrantyExpiry)}</strong>
+                          </span>
+                        )}
+                      </div>
+                      <div className="d-flex flex-column flex-sm-row gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setIntakeWarrantyType(INTAKE_WARRANTY_TYPES.IN_WARRANTY)}
+                          disabled={Boolean(warrantyEligibility?.isReturned)}
+                          className={`btn flex-fill text-start p-2.5 rounded-3 border d-flex align-items-center gap-2 ${
+                            intakeWarrantyType === INTAKE_WARRANTY_TYPES.IN_WARRANTY
+                              ? 'bg-success bg-opacity-10 border-success text-success fw-bold shadow-2xs'
+                              : 'bg-white border-secondary-subtle text-secondary'
+                          }`}
+                        >
+                          <ShieldCheck size={18} className="flex-shrink-0" />
+                          <div>
+                            <div className="small fw-bold">Còn hạn bảo hành</div>
+                            <div style={{ fontSize: '0.72rem' }} className="opacity-75">Trong hạn BH gốc</div>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIntakeWarrantyType(INTAKE_WARRANTY_TYPES.OUT_OF_WARRANTY);
+                            setServices(prev => prev.map(s =>
+                              String(s.warrantyPeriod || '').toLowerCase().includes('theo bh')
+                                ? { ...s, warrantyPeriod: '1 Tháng' }
+                                : s
+                            ));
+                          }}
+                          className={`btn flex-fill text-start p-2.5 rounded-3 border d-flex align-items-center gap-2 ${
+                            intakeWarrantyType === INTAKE_WARRANTY_TYPES.OUT_OF_WARRANTY
+                              ? 'bg-danger bg-opacity-10 border-danger text-danger fw-bold shadow-2xs'
+                              : 'bg-white border-secondary-subtle text-secondary'
+                          }`}
+                        >
+                          <AlertCircle size={18} className="flex-shrink-0" />
+                          <div>
+                            <div className="small fw-bold">Hết hạn bảo hành</div>
+                            <div style={{ fontSize: '0.72rem' }} className="opacity-75">Quá hạn BH máy</div>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIntakeWarrantyType(INTAKE_WARRANTY_TYPES.SERVICE_MACHINE);
+                            setServices(prev => prev.map(s =>
+                              String(s.warrantyPeriod || '').toLowerCase().includes('theo bh')
+                                ? { ...s, warrantyPeriod: '1 Tháng' }
+                                : s
+                            ));
+                          }}
+                          className={`btn flex-fill text-start p-2.5 rounded-3 border d-flex align-items-center gap-2 ${
+                            intakeWarrantyType === INTAKE_WARRANTY_TYPES.SERVICE_MACHINE
+                              ? 'bg-info bg-opacity-15 border-info text-info-emphasis fw-bold shadow-2xs'
+                              : 'bg-white border-secondary-subtle text-secondary'
+                          }`}
+                        >
+                          <Wrench size={18} className="flex-shrink-0" />
+                          <div>
+                            <div className="small fw-bold">Máy làm dịch vụ</div>
+                            <div style={{ fontSize: '0.72rem' }} className="opacity-75">Dịch vụ / Nâng cấp</div>
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="d-flex justify-content-between align-items-center mt-4 mb-3 border-bottom pb-2">
-                  <h6 className="fw-bold m-0 text-dark">Danh sách Dịch vụ / Linh kiện thực hiện</h6>
+                <div className="d-flex flex-wrap justify-content-between align-items-center mt-4 mb-2 border-bottom pb-2 gap-2">
+                  <div>
+                    <h6 className="fw-bold m-0 text-dark">
+                      Danh sách Dịch vụ / Linh kiện thực hiện <span className="text-muted fw-normal small">(không bắt buộc nhập liền — có thể bổ sung sau)</span>
+                    </h6>
+                    <small className="text-secondary d-block mt-0.5">
+                      Thời gian bảo hành của từng dịch vụ sẽ bắt đầu tính kể từ khi phiếu chuyển sang trạng thái <strong>3. Hoàn tất &amp; Giao khách</strong>.
+                    </small>
+                  </div>
                   <div className="d-flex gap-2">
                     <button type="button" className="btn btn-sm btn-outline-success d-flex align-items-center rounded-pill px-3 shadow-sm" onClick={() => setShowPartPickerModal(true)}><Cpu size={14} className="me-1"/> Chọn từ kho</button>
                     <button type="button" className="btn btn-sm btn-outline-primary d-flex align-items-center rounded-pill px-3 shadow-sm" onClick={handleAddServiceRow}><Plus size={14} className="me-1"/> Thêm dòng mới</button>
@@ -565,10 +792,10 @@ export default function TrangSuaChua() {
                     <thead className="table-light text-dark small text-uppercase">
                       <tr>
                         <th className="ps-3 py-3 text-center" style={{ width: '5%' }}>STT</th>
-                        <th className="py-3" style={{ width: '28%' }}>Tên dịch vụ / Linh kiện *</th>
+                        <th className="py-3" style={{ width: '28%' }}>Tên dịch vụ / Linh kiện</th>
                         <th className="py-3 text-center" style={{ width: '9%' }}>SL</th>
                         <th className="py-3 text-end" style={{ width: '18%' }}>Đơn giá</th>
-                        <th className="py-3 text-center" style={{ width: '16%' }}>Bảo hành *</th>
+                        <th className="py-3 text-center" style={{ width: '16%' }}>Bảo hành</th>
                         <th className="py-3" style={{ width: '19%' }}>Ghi chú</th>
                         <th className="pe-3 py-3 text-center" style={{ width: '5%' }}></th>
                       </tr>
@@ -599,7 +826,10 @@ export default function TrangSuaChua() {
                             <td className="text-center py-3">
                               <input type="text" className="form-control form-control-sm text-center fw-medium px-2" placeholder="Chọn / Nhập..." list={`warranty-suggestions-${idx}`} value={row.warrantyPeriod ?? ''} onChange={e => handleUpdateServiceField(idx, 'warrantyPeriod', e.target.value)} />
                               <datalist id={`warranty-suggestions-${idx}`}>
-                                <option value="Theo BH máy (Còn hạn)" /><option value="Từ chối bảo hành" /><option value="Không bảo hành" /><option value="1 Tháng" /><option value="3 Tháng" /><option value="6 Tháng" /><option value="12 Tháng" />
+                                {intakeWarrantyType === INTAKE_WARRANTY_TYPES.IN_WARRANTY && (
+                                  <option value="Theo BH máy (Còn hạn)" />
+                                )}
+                                <option value="Từ chối bảo hành" /><option value="Không bảo hành" /><option value="Bao test 7 ngày" /><option value="1 Tháng" /><option value="3 Tháng" /><option value="6 Tháng" /><option value="12 Tháng" />
                               </datalist>
                             </td>
                             <td className="py-3">
@@ -635,7 +865,7 @@ export default function TrangSuaChua() {
           <div className="fade show active">
             <div className="card shadow-sm border-0 rounded-3">
               <div className="card-header bg-white border-bottom py-3 d-flex flex-wrap justify-content-between align-items-center gap-3">
-                <div className="d-flex align-items-center gap-2">
+                <div className="d-flex flex-wrap align-items-center gap-2">
                   <ul className="nav nav-pills small gap-1">
                     <li className="nav-item"><button className={`nav-link py-1 px-3 rounded-pill ${activeFilterStatus === 'ALL' ? 'active fw-bold' : 'text-secondary bg-light'}`} onClick={() => setActiveFilterStatus('ALL')}>Tất cả ({orders.length})</button></li>
                     <li className="nav-item"><button className={`nav-link py-1 px-3 rounded-pill ${activeFilterStatus === 'RECEIVED' ? 'active bg-warning text-dark fw-bold' : 'text-secondary bg-light'}`} onClick={() => setActiveFilterStatus('RECEIVED')}>Mới nhận ({orders.filter(o => o.status === 'RECEIVED' || !o.status).length})</button></li>
@@ -643,24 +873,44 @@ export default function TrangSuaChua() {
                     <li className="nav-item"><button className={`nav-link py-1 px-3 rounded-pill ${activeFilterStatus === 'COMPLETED' ? 'active bg-success text-white fw-bold' : 'text-secondary bg-light'}`} onClick={() => setActiveFilterStatus('COMPLETED')}>Hoàn tất ({orders.filter(o => o.status === 'COMPLETED').length})</button></li>
                     <li className="nav-item"><button className={`nav-link py-1 px-3 rounded-pill ${activeFilterStatus === 'CANCELLED' ? 'active bg-danger text-white fw-bold' : 'text-secondary bg-light'}`} onClick={() => setActiveFilterStatus('CANCELLED')}>Đã Hủy ({orders.filter(o => o.status === 'CANCELLED').length})</button></li>
                   </ul>
+                  <select
+                    className="form-select form-select-sm bg-light fw-semibold"
+                    style={{ width: 'auto' }}
+                    value={activeWarrantyFilter}
+                    onChange={(e) => setActiveWarrantyFilter(e.target.value)}
+                  >
+                    <option value="ALL">Mọi phân loại lúc nhận</option>
+                    <option value={INTAKE_WARRANTY_TYPES.IN_WARRANTY}>Lúc nhận: Còn hạn bảo hành</option>
+                    <option value={INTAKE_WARRANTY_TYPES.OUT_OF_WARRANTY}>Lúc nhận: Hết hạn bảo hành</option>
+                    <option value={INTAKE_WARRANTY_TYPES.SERVICE_MACHINE}>Phân loại: Máy làm dịch vụ</option>
+                  </select>
                 </div>
                 <div className="input-group" style={{maxWidth: '250px'}}><span className="input-group-text bg-light text-muted border-end-0"><Search size={16} /></span><input type="text" className="form-control border-start-0 ps-0" placeholder="Tìm kiếm..." value={searchTerm} onChange={e => { setSearchTerm(e.target.value); fetchOrders(e.target.value); }} /></div>
               </div>
               <div className="table-responsive bg-white">
                 <table className="table table-hover align-middle mb-0">
                   <thead className="table-light text-secondary small text-uppercase">
-                    <tr><th className="ps-4 py-3 text-center" style={{ width: '6%' }}>STT</th><th className="py-3" style={{ width: '15%' }}>Mã Đơn / Ngày</th><th className="py-3" style={{ width: '19%' }}>Khách Hàng & SĐT</th><th className="py-3" style={{ width: '21%' }}>Thiết bị</th><th className="py-3 text-center" style={{ width: '12%' }}>Trạng thái</th><th className="py-3 text-end" style={{ width: '13%' }}>Tổng tiền</th><th className="pe-4 py-3 text-center" style={{ width: '14%' }}>Thao tác</th></tr>
+                    <tr><th className="ps-4 py-3 text-center" style={{ width: '5%' }}>STT</th><th className="py-3" style={{ width: '13%' }}>Mã Đơn / Ngày</th><th className="py-3" style={{ width: '17%' }}>Khách Hàng & SĐT</th><th className="py-3" style={{ width: '19%' }}>Thiết bị</th><th className="py-3" style={{ width: '18%' }}>Phân loại lúc nhận</th><th className="py-3 text-center" style={{ width: '10%' }}>Trạng thái</th><th className="py-3 text-end" style={{ width: '9%' }}>Tổng tiền</th><th className="pe-4 py-3 text-center" style={{ width: '9%' }}>Thao tác</th></tr>
                   </thead>
                   <tbody>
                     {filteredOrders.length === 0 ? (
-                      <tr><td colSpan="7" className="text-center py-5 text-muted"><Wrench size={36} className="opacity-25 mb-2" /><p className="mb-0">Không có đơn nào.</p></td></tr>
+                      <tr><td colSpan="8" className="text-center py-5 text-muted"><Wrench size={36} className="opacity-25 mb-2" /><p className="mb-0">Không có đơn nào.</p></td></tr>
                     ) : (
-                      filteredOrders.map((ord, idx) => (
+                      filteredOrders.map((ord, idx) => {
+                        const ordIntakeMeta = getIntakeWarrantyMeta(ord.intakeWarrantyType, ord.items, ord.machineWarrantyExpiry, ord.createdDate);
+                        const OrdIntakeIcon = ordIntakeMeta.icon;
+                        return (
                         <tr key={ord.id} style={{ cursor: 'pointer' }} onClick={() => setSelectedOrderDetail(ord)}>
                           <td className="ps-4 text-center fw-semibold text-muted">{idx + 1}</td>
                           <td><div className="fw-bold text-primary">{ord.orderCode}</div><div className="small text-muted">{formatDate(ord.createdDate)}</div></td>
                           <td><div className="fw-bold text-dark">{ord.customerName}</div><div className="small font-monospace text-muted">{ord.customerPhone}</div></td>
-                          <td><div className="fw-medium text-dark text-truncate" style={{ maxWidth: '250px' }} title={ord.deviceModel}>{ord.deviceModel}</div>{ord.deviceSerial && <span className="badge bg-light text-secondary font-monospace border mt-1" style={{ fontSize: '10px' }}>SN: {ord.deviceSerial}</span>}</td>
+                          <td><div className="fw-medium text-dark text-truncate" style={{ maxWidth: '220px' }} title={ord.deviceModel}>{ord.deviceModel}</div>{ord.deviceSerial && <span className="badge bg-light text-secondary font-monospace border mt-1" style={{ fontSize: '10px' }}>SN: {ord.deviceSerial}</span>}</td>
+                          <td>
+                            <span className={`badge rounded-pill px-2 py-0.5 d-inline-flex align-items-center gap-1 ${ordIntakeMeta.badgeClass}`} style={{ fontSize: '0.72rem' }}>
+                              <OrdIntakeIcon size={11} />
+                              <span>{ordIntakeMeta.shortLabel}</span>
+                            </span>
+                          </td>
                           <td className="text-center"><StatusBadge status={ord.status} /></td>
                           <td className="text-end fw-bold text-danger">{formatCurrency(ord.totalAmount)} đ</td>
                           <td className="pe-4 text-center">
@@ -670,7 +920,8 @@ export default function TrangSuaChua() {
                             </div>
                           </td>
                         </tr>
-                      ))
+                        );
+                      })
                     )}
                   </tbody>
                 </table>

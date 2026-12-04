@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qkshop.tonkho.crm.PhoneNormalizer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -29,8 +30,15 @@ public class SalesOrderBackfillService implements CommandLineRunner {
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
 
+    @Value("${app.startup-seed.enabled:false}")
+    private boolean startupSeedEnabled;
+
     @Override
     public void run(String... args) {
+        if (!startupSeedEnabled) {
+            log.info("[BACKFILL] Bỏ qua tự động nạp dữ liệu khi khởi động (app.startup-seed.enabled=false).");
+            return;
+        }
         try {
             long count = salesOrderRepo.count();
             if (count == 0) {

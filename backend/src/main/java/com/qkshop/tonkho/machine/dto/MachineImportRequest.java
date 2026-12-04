@@ -48,4 +48,5 @@ public class MachineImportRequest {
     private String importDate;
     private String warrantyPeriod;
     private java.time.LocalDate warrantyExpiry;
+    private String batchId;
 }

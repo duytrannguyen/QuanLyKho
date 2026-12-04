@@ -100,7 +100,7 @@ public class SaleController {
             com.qkshop.tonkho.sale.SalesConfig cfg = ai.getConfig();
             result.put("ram", cfg.getRamCode());
             result.put("ssd", cfg.getSsdCode());
-            result.put("configDisplayName", cfg.getDisplayName());
+            result.put("configDisplayName", com.qkshop.tonkho.catalog.CatalogService.ensureTouchInDisplayName(cfg));
 
             if (cfg.getVariant() != null) {
                 com.qkshop.tonkho.catalog.VariantV2 var = cfg.getVariant();
@@ -335,9 +335,14 @@ public class SaleController {
             rMap.put("promisedDate", order.getPromisedDate());
             rMap.put("status", order.getStatus());
             rMap.put("createdDate", order.getCreatedDate());
+            rMap.put("completedAt", order.getCompletedAt());
             rMap.put("technicianName", order.getTechnicianName());
             rMap.put("totalAmount", order.getTotalAmount());
             rMap.put("note", order.getNote());
+            rMap.put("intakeWarrantyType", com.qkshop.tonkho.repair.RepairOrderService.resolveEffectiveIntakeWarrantyType(order));
+            rMap.put("warrantyClassificationNote", order.getWarrantyClassificationNote());
+            rMap.put("machineWarrantyExpiry", order.getMachineWarrantyExpiry());
+            rMap.put("sourceOrderCode", order.getSourceOrderCode());
 
             List<Map<String, Object>> itemList = new java.util.ArrayList<>();
             if (order.getItems() != null) {
@@ -1006,11 +1011,33 @@ public class SaleController {
             isReturned = Boolean.TRUE.equals(eligibility.get("isReturned"));
         }
 
+        if (payload.containsKey("intakeWarrantyType")) {
+            String normalizedType = com.qkshop.tonkho.repair.RepairOrderService.normalizeIntakeWarrantyType(payload.get("intakeWarrantyType"));
+            if (normalizedType != null) {
+                if (isReturned && com.qkshop.tonkho.repair.RepairOrder.WARRANTY_TYPE_IN_WARRANTY.equals(normalizedType)) {
+                    throw new IllegalArgumentException("Máy có số Serial " + deviceSerial
+                            + " đã được shop thu lại về kho, gói bảo hành cũ đã bị hủy. Chỉ được phân loại là Hết hạn bảo hành (sửa chữa tính phí)!");
+                }
+                order.setIntakeWarrantyType(normalizedType);
+            }
+        }
+        if (payload.containsKey("warrantyClassificationNote")) {
+            order.setWarrantyClassificationNote((String) payload.get("warrantyClassificationNote"));
+        }
+
+        boolean isNonWarrantyIntake = !com.qkshop.tonkho.repair.RepairOrder.WARRANTY_TYPE_IN_WARRANTY.equals(
+                com.qkshop.tonkho.repair.RepairOrderService.resolveEffectiveIntakeWarrantyType(order));
+
         // Cập nhật bảo hành cho từng item dịch vụ nếu có gửi lên
         if (payload.containsKey("items")) {
             List<Map<String, Object>> itemsReq = (List<Map<String, Object>>) payload.get("items");
             if (itemsReq != null && order.getItems() != null) {
-                java.time.LocalDate baseDate = order.getCreatedDate() != null ? order.getCreatedDate().toLocalDate() : java.time.LocalDate.now();
+                boolean isOrderCompleted = "COMPLETED".equalsIgnoreCase(order.getStatus());
+                java.time.LocalDate baseDate = isOrderCompleted
+                        ? (order.getCompletedAt() != null
+                            ? order.getCompletedAt().toLocalDate()
+                            : (order.getCreatedDate() != null ? order.getCreatedDate().toLocalDate() : java.time.LocalDate.now()))
+                        : null;
                 for (Map<String, Object> itReq : itemsReq) {
                     if (itReq.get("id") == null) continue;
                     Long itemId = Long.valueOf(itReq.get("id").toString());
@@ -1025,6 +1052,11 @@ public class SaleController {
                                         throw new IllegalArgumentException("Từ chối tiếp nhận bảo hành: Máy có số Serial " + deviceSerial
                                                 + " đã được shop thu lại về kho. Toàn bộ gói bảo hành của khách hàng trước đó đã BỊ HỦY. Cửa hàng chỉ tiếp nhận sửa chữa dịch vụ tính phí!");
                                     }
+                                } else if (isNonWarrantyIntake && newPeriod != null) {
+                                    String lp = newPeriod.toLowerCase();
+                                    if (lp.contains("theo bh") || lp.contains("bảo hành máy")) {
+                                        throw new IllegalArgumentException("Máy tiếp nhận thuộc diện Hết hạn bảo hành / Máy làm dịch vụ nên không thể chọn \"Theo BH máy (Còn hạn)\". Vui lòng chọn thời hạn bảo hành riêng cho dịch vụ/linh kiện!");
+                                    }
                                 }
                                 item.setWarrantyPeriod(newPeriod);
                             }
@@ -1034,15 +1066,23 @@ public class SaleController {
                                     item.setWarrantyMonths(Integer.parseInt(wm.toString()));
                                 }
                             }
-                            if (itReq.containsKey("warrantyExpiry")) {
+                            if (!isOrderCompleted) {
+                                item.setWarrantyExpiry(null);
+                            } else if (itReq.containsKey("warrantyExpiry")) {
                                 Object exp = itReq.get("warrantyExpiry");
                                 if (exp != null && !exp.toString().trim().isEmpty()) {
                                     item.setWarrantyExpiry(java.time.LocalDate.parse(exp.toString().trim()));
                                 } else {
-                                    item.setWarrantyExpiry(null);
+                                    item.setWarrantyExpiry(com.qkshop.tonkho.repair.RepairOrderService.calculateItemWarrantyExpiry(
+                                            baseDate,
+                                            item.getWarrantyPeriod(),
+                                            item.getWarrantyMonths() != null ? item.getWarrantyMonths() : 0));
                                 }
                             } else if (newPeriod != null) {
-                                item.setWarrantyExpiry(calculateExpiryFromPeriod(baseDate, newPeriod));
+                                item.setWarrantyExpiry(com.qkshop.tonkho.repair.RepairOrderService.calculateItemWarrantyExpiry(
+                                        baseDate,
+                                        newPeriod,
+                                        item.getWarrantyMonths() != null ? item.getWarrantyMonths() : 0));
                             }
                             if (itReq.containsKey("note")) {
                                 item.setNote((String) itReq.get("note"));
@@ -1108,7 +1148,7 @@ public class SaleController {
         map.put("paymentStatus", "TỒN KHO");
         map.put("warrantyExpiry", ai.getWarrantyExpiry());
         map.put("productFullName", ai.getSourceModelText());
-        map.put("productSummary", ai.getConfig() != null ? ai.getConfig().getDisplayName() : "");
+        map.put("productSummary", ai.getConfig() != null ? com.qkshop.tonkho.catalog.CatalogService.ensureTouchInDisplayName(ai.getConfig()) : "");
         map.put("sourceReference", ai.getIntakeReference());
         map.put("closeReason", null);
         map.put("upgradeNote", null);
@@ -1133,7 +1173,7 @@ public class SaleController {
         if (ai.getConfig() != null) {
             com.qkshop.tonkho.sale.SalesConfig cfg = ai.getConfig();
             map.put("configId", cfg.getConfigId());
-            map.put("configDisplayName", cfg.getDisplayName());
+            map.put("configDisplayName", com.qkshop.tonkho.catalog.CatalogService.ensureTouchInDisplayName(cfg));
             map.put("ramCode", cfg.getRamCode());
             map.put("ssdCode", cfg.getSsdCode());
             map.put("defaultSalePrice", cfg.getDefaultSalePrice());
@@ -1382,9 +1422,9 @@ public class SaleController {
         String configInfo = "";
         if (cc.getConfig() != null) {
             com.qkshop.tonkho.sale.SalesConfig cfg = cc.getConfig();
-            configInfo = cfg.getDisplayName();
+            configInfo = com.qkshop.tonkho.catalog.CatalogService.ensureTouchInDisplayName(cfg);
             map.put("configId", cfg.getConfigId());
-            map.put("configDisplayName", cfg.getDisplayName());
+            map.put("configDisplayName", configInfo);
             map.put("ramCode", cfg.getRamCode());
             map.put("ssdCode", cfg.getSsdCode());
             map.put("defaultSalePrice", cfg.getDefaultSalePrice());

@@ -103,7 +103,7 @@ export default function TrangCaiDatHeThong() {
 
   // Khóa / Mở khóa người dùng
   const handleToggleStatus = async (user) => {
-    if (user.username === 'admin') {
+    if (user.username === 'admin' || user.role === 'SUPERADMIN') {
       showToast('Không thể khóa tài khoản quản trị viên chính', 'warning');
       return;
     }
@@ -124,7 +124,7 @@ export default function TrangCaiDatHeThong() {
 
   // Xóa người dùng
   const handleDeleteUser = async (user) => {
-    if (user.username === 'admin') {
+    if (user.username === 'admin' || user.role === 'SUPERADMIN') {
       showToast('Không thể xóa tài khoản quản trị viên chính', 'warning');
       return;
     }

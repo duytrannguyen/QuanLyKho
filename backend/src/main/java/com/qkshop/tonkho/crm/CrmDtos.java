@@ -82,11 +82,15 @@ public final class CrmDtos {
             String accessoriesReceived,
             LocalDate promisedDate,
             String repairStatus,
+            String intakeWarrantyType,
+            String warrantyClassificationNote,
+            LocalDate machineWarrantyExpiry,
+            String sourceOrderCode,
             String fallbackSalesperson,
             java.util.List<OrderDetailLineItem> detailItems) {
         public static OrderEnrichment empty() {
             return new OrderEnrichment(null, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null, null, null, null, java.util.List.of());
+                    null, null, null, null, null, null, null, null, null, null, null, null, null, java.util.List.of());
         }
     }
 
@@ -142,6 +146,10 @@ public final class CrmDtos {
             String accessoriesReceived,
             LocalDate promisedDate,
             String repairStatus,
+            String intakeWarrantyType,
+            String warrantyClassificationNote,
+            LocalDate machineWarrantyExpiry,
+            String sourceOrderCode,
             java.util.List<OrderDetailLineItem> detailItems) {
 
         public static OrderItem from(SalesOrder s) {
@@ -233,6 +241,10 @@ public final class CrmDtos {
                     enrichment != null ? enrichment.accessoriesReceived() : null,
                     enrichment != null ? enrichment.promisedDate() : null,
                     enrichment != null ? enrichment.repairStatus() : null,
+                    enrichment != null ? enrichment.intakeWarrantyType() : null,
+                    enrichment != null ? enrichment.warrantyClassificationNote() : null,
+                    enrichment != null ? enrichment.machineWarrantyExpiry() : null,
+                    enrichment != null ? enrichment.sourceOrderCode() : null,
                     items);
         }
 
@@ -355,13 +367,31 @@ public final class CrmDtos {
             String orderStatus,
             String careStatus,
             LocalDate lastCareDate,
-            boolean isWarrantyVoided
+            boolean isWarrantyVoided,
+            int repairCount,
+            int inWarrantyRepairCount,
+            int outOfWarrantyRepairCount,
+            int serviceMachineRepairCount,
+            LocalDateTime lastRepairDate,
+            String lastRepairOrderCode,
+            String lastRepairStatus,
+            String lastIntakeWarrantyType,
+            String lastClassificationNote
     ) {}
 
     public record ExpiredWarrantySummary(
             long totalExpired,
             long expiredWithin30Days,
             long expired1To3Months,
-            long expiredOver3Months
-    ) {}
+            long expiredOver3Months,
+            long repairedExpiredCount
+    ) {
+        public ExpiredWarrantySummary(
+                long totalExpired,
+                long expiredWithin30Days,
+                long expired1To3Months,
+                long expiredOver3Months) {
+            this(totalExpired, expiredWithin30Days, expired1To3Months, expiredOver3Months, 0L);
+        }
+    }
 }

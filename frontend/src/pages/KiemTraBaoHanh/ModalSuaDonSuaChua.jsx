@@ -1,18 +1,26 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { X, Edit3, Save, Wrench, User, Phone, Calendar, ClipboardList, ShieldAlert, Monitor } from 'lucide-react';
+import { X, Edit3, Save, Wrench, User, Phone, Calendar, ClipboardList, ShieldAlert, Monitor, ShieldCheck, AlertCircle } from 'lucide-react';
 import { apiBaoHanh } from '../../api';
 import { useToast } from '../../contexts/notification/NguCanhThongBao';
-import { tinhNgayHetHanBaoHanh, normalizePhoneInput, isValidVietnamPhone } from '../../utils/dinh_dang';
+import {
+  tinhNgayHetHanBaoHanh,
+  normalizePhoneInput,
+  isValidVietnamPhone,
+  INTAKE_WARRANTY_TYPES,
+  getIntakeWarrantyMeta,
+} from '../../utils/dinh_dang';
 
 export default function ModalSuaDonSuaChua({ order, onClose, onSuccess }) {
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const initialMeta = getIntakeWarrantyMeta(order.intakeWarrantyType, order.items, order.machineWarrantyExpiry, order.createdDate);
   const [customerName, setCustomerName] = useState(order.customerName || '');
   const [customerPhone, setCustomerPhone] = useState(order.customerPhone || '');
   const [deviceModel, setDeviceModel] = useState(order.deviceModel || '');
   const [technicianName, setTechnicianName] = useState(order.technicianName || '');
   const [note, setNote] = useState(order.note || '');
+  const [intakeWarrantyType, setIntakeWarrantyType] = useState(initialMeta.code);
   const [items, setItems] = useState(() => (order.items || []).map(it => ({
     id: it.id,
     serviceName: it.serviceName,
@@ -24,13 +32,19 @@ export default function ModalSuaDonSuaChua({ order, onClose, onSuccess }) {
   })));
   const [isSaving, setIsSaving] = useState(false);
 
+  const isOrderCompleted = (order.status || '').toUpperCase() === 'COMPLETED';
+
   const handleItemChange = (index, field, value) => {
     const updated = [...items];
     const item = { ...updated[index], [field]: value };
 
     if (field === 'warrantyPeriod') {
-      const autoExpiry = tinhNgayHetHanBaoHanh(order.createdDate || order.orderDate, value);
-      item.warrantyExpiry = autoExpiry || '';
+      if (isOrderCompleted) {
+        const autoExpiry = tinhNgayHetHanBaoHanh(order.completedAt || order.createdDate || order.orderDate, value);
+        item.warrantyExpiry = autoExpiry || '';
+      } else {
+        item.warrantyExpiry = '';
+      }
     }
 
     updated[index] = item;
@@ -67,6 +81,10 @@ export default function ModalSuaDonSuaChua({ order, onClose, onSuccess }) {
         showToast(`Dịch vụ "${sName}": Máy này đã được shop thu lại về kho, bảo hành cũ đã bị hủy. Không thể chọn "Theo BH máy"!`, 'danger');
         return;
       }
+      if (intakeWarrantyType !== INTAKE_WARRANTY_TYPES.IN_WARRANTY && (lower.includes('theo bh') || lower.includes('bảo hành máy'))) {
+        showToast(`Dịch vụ "${sName}": Phiếu đang phân loại ${intakeWarrantyType === INTAKE_WARRANTY_TYPES.SERVICE_MACHINE ? 'Máy làm dịch vụ' : 'Hết hạn bảo hành'} nên không thể chọn "Theo BH máy"!`, 'danger');
+        return;
+      }
       if ((lower.includes('từ chối') || lower.includes('tu choi')) && !sNote) {
         showToast(`Dịch vụ "${sName}": Do từ chối bảo hành, bắt buộc nhập lý do vào cột Ghi chú`, 'danger');
         return;
@@ -81,6 +99,7 @@ export default function ModalSuaDonSuaChua({ order, onClose, onSuccess }) {
         deviceModel: deviceModel.trim(),
         technicianName: technicianName.trim(),
         note: note.trim(),
+        intakeWarrantyType,
         items: items.map(it => {
           let calculatedMonths = 0;
           const periodText = (it.warrantyPeriod || '').trim();
@@ -198,6 +217,19 @@ export default function ModalSuaDonSuaChua({ order, onClose, onSuccess }) {
                       </div>
                     </div>
 
+                    <div className="col-12 col-md-6">
+                      <label className="form-label small fw-semibold text-secondary mb-1">Phân loại theo lúc tiếp nhận *</label>
+                      <select
+                        className="form-select form-select-sm fw-semibold"
+                        value={intakeWarrantyType}
+                        onChange={(e) => setIntakeWarrantyType(e.target.value)}
+                      >
+                        <option value={INTAKE_WARRANTY_TYPES.SERVICE_MACHINE}>Máy làm dịch vụ</option>
+                        <option value={INTAKE_WARRANTY_TYPES.OUT_OF_WARRANTY}>Hết hạn bảo hành (Ngoài hạn BH)</option>
+                        <option value={INTAKE_WARRANTY_TYPES.IN_WARRANTY}>Còn hạn bảo hành (Trong hạn BH)</option>
+                      </select>
+                    </div>
+
                     <div className="col-12">
                       <label className="form-label small fw-semibold text-secondary mb-1">Ghi chú chung của phiếu</label>
                       <textarea
@@ -237,7 +269,13 @@ export default function ModalSuaDonSuaChua({ order, onClose, onSuccess }) {
                         </tr>
                       </thead>
                       <tbody>
-                        {items.map((it, idx) => {
+                        {items.length === 0 ? (
+                          <tr>
+                            <td colSpan="5" className="text-center py-4 text-muted small">
+                              Phiếu này chưa có dịch vụ / linh kiện — nhấn <strong>"Mở Giao Diện Sửa Chữa Đầy Đủ"</strong> bên dưới để thêm dịch vụ.
+                            </td>
+                          </tr>
+                        ) : items.map((it, idx) => {
                           const lower = (it.warrantyPeriod || '').toLowerCase();
                           const isRefused = lower.includes('từ chối') || lower.includes('tu choi');
 
@@ -276,10 +314,16 @@ export default function ModalSuaDonSuaChua({ order, onClose, onSuccess }) {
                                 <input
                                   type="date"
                                   className="form-control text-muted"
-                                  value={it.warrantyExpiry || ''}
+                                  value={isOrderCompleted ? (it.warrantyExpiry || '') : ''}
                                   onChange={(e) => handleItemChange(idx, 'warrantyExpiry', e.target.value)}
-                                  disabled={isRefused || lower.includes('theo bh')}
+                                  disabled={!isOrderCompleted || isRefused || lower.includes('theo bh')}
+                                  title={!isOrderCompleted ? 'Thời gian bảo hành chỉ bắt đầu tính khi phiếu chuyển sang trạng thái 3 (Hoàn tất)' : ''}
                                 />
+                                {!isOrderCompleted && (
+                                  <div className="text-warning-emphasis mt-1" style={{ fontSize: '11px' }}>
+                                    Chờ hoàn tất (TT 3)
+                                  </div>
+                                )}
                               </td>
                               <td className="pe-4 py-3">
                                 <div className="position-relative">

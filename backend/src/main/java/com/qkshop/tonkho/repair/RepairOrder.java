@@ -12,7 +12,9 @@ import java.util.List;
 @Table(name = "repair_orders", indexes = {
     @Index(name = "idx_ro_created_date", columnList = "created_date"),
     @Index(name = "idx_ro_phone", columnList = "customer_phone"),
-    @Index(name = "idx_ro_serial", columnList = "device_serial")
+    @Index(name = "idx_ro_serial", columnList = "device_serial"),
+    @Index(name = "idx_ro_source_order", columnList = "source_order_code"),
+    @Index(name = "idx_ro_intake_warranty", columnList = "intake_warranty_type")
 })
 @Getter
 @Setter
@@ -20,6 +22,10 @@ import java.util.List;
 @AllArgsConstructor
 @Builder
 public class RepairOrder {
+
+    public static final String WARRANTY_TYPE_IN_WARRANTY = "IN_WARRANTY";
+    public static final String WARRANTY_TYPE_OUT_OF_WARRANTY = "OUT_OF_WARRANTY";
+    public static final String WARRANTY_TYPE_SERVICE_MACHINE = "SERVICE_MACHINE";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -52,6 +58,13 @@ public class RepairOrder {
     @Column(name = "created_date", nullable = false)
     private LocalDateTime createdDate;
 
+    /**
+     * Thời điểm phiếu chuyển sang trạng thái Đã hoàn tất (COMPLETED - trạng thái số 3).
+     * Đây là mốc bắt đầu tính thời hạn bảo hành cho các dịch vụ / linh kiện trong phiếu.
+     */
+    @Column(name = "completed_at")
+    private LocalDateTime completedAt;
+
     @Column(name = "technician_name", length = 100)
     private String technicianName;
 
@@ -65,6 +78,33 @@ public class RepairOrder {
 
     @Column(name = "note", columnDefinition = "TEXT")
     private String note;
+
+    /**
+     * Phân loại tình trạng bảo hành / dịch vụ của máy tại thời điểm tiếp nhận:
+     * - IN_WARRANTY: Còn hạn bảo hành
+     * - OUT_OF_WARRANTY: Hết hạn bảo hành
+     * - SERVICE_MACHINE: Máy làm dịch vụ
+     */
+    @Column(name = "intake_warranty_type", length = 50)
+    private String intakeWarrantyType;
+
+    /**
+     * Ghi chú phân loại cụ thể lúc tiếp nhận (VD: Hết hạn BH gốc ngày dd/MM/yyyy - Tiếp nhận sửa chữa tính phí / hỗ trợ hậu mãi...).
+     */
+    @Column(name = "warranty_classification_note", columnDefinition = "TEXT")
+    private String warrantyClassificationNote;
+
+    /**
+     * Mốc ngày hết hạn bảo hành gốc của máy được ghi nhận tại thời điểm tiếp nhận (nếu có).
+     */
+    @Column(name = "machine_warranty_expiry")
+    private java.time.LocalDate machineWarrantyExpiry;
+
+    /**
+     * Mã đơn bán máy gốc (transactionId / cycleId) liên kết với thiết bị này trong hệ thống (nếu có).
+     */
+    @Column(name = "source_order_code", length = 60)
+    private String sourceOrderCode;
 
     @OneToMany(mappedBy = "repairOrder", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
@@ -82,6 +122,9 @@ public class RepairOrder {
         this.updatedAt = LocalDateTime.now();
         if (this.status == null || this.status.isBlank()) {
             this.status = "COMPLETED";
+        }
+        if (this.intakeWarrantyType == null || this.intakeWarrantyType.isBlank()) {
+            this.intakeWarrantyType = WARRANTY_TYPE_SERVICE_MACHINE;
         }
     }
 

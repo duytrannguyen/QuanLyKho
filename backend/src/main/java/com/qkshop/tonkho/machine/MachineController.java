@@ -1,5 +1,7 @@
 package com.qkshop.tonkho.machine;
 
+import com.qkshop.tonkho.machine.dto.BulkConfigPriceUpdateRequest;
+import com.qkshop.tonkho.machine.dto.BulkConfigPriceUpdateResponse;
 import com.qkshop.tonkho.machine.dto.BulkMachineImportRequest;
 import com.qkshop.tonkho.machine.dto.MachineImportRequest;
 import com.qkshop.tonkho.core.dto.ApiResponse;
@@ -98,6 +100,17 @@ public class MachineController {
         return ResponseEntity.ok(ApiResponse.okWithMessage("Cập nhật giá hàng loạt thành công", updatedCount));
     }
 
+    /** Cập nhật cấu hình và/hoặc giá bán hàng loạt cho danh sách serial */
+    @PutMapping("/bulk-config-price")
+    @PreAuthorize("hasRole('ADMIN') or hasAnyAuthority('MACHINE_UPDATE', 'IMPORT_MACHINE')")
+    public ResponseEntity<ApiResponse<BulkConfigPriceUpdateResponse>> updateBulkConfigAndPrice(
+            @Valid @RequestBody BulkConfigPriceUpdateRequest request,
+            Authentication authentication) {
+        String username = authentication != null ? authentication.getName() : "SYSTEM";
+        BulkConfigPriceUpdateResponse result = machineService.updateBulkConfigAndPrice(request, username);
+        return ResponseEntity.ok(ApiResponse.okWithMessage("Cập nhật cấu hình và giá bán thành công", result));
+    }
+
     /** Cập nhật thông tin máy (giá, ghi chú, trạng thái) */
     @PutMapping("/{serial}")
     @PreAuthorize("hasRole('ADMIN') or hasAnyAuthority('MACHINE_UPDATE', 'MACHINE_EXPORT_OTHER', 'IMPORT_MACHINE', 'INSPECTION')")
@@ -113,11 +126,14 @@ public class MachineController {
                     : java.util.Collections.<String>emptySet();
             if (updates.containsKey("status")) {
                 String statusStr = String.valueOf(updates.get("status"));
-                if ("NEEDS_INSPECTION".equalsIgnoreCase(statusStr) || "DANG_KIEM_TRA".equalsIgnoreCase(statusStr)
-                        || "CAN_KIEM_TRA".equalsIgnoreCase(statusStr) || "CLOSED".equalsIgnoreCase(statusStr)
-                        || "HUY_TRA".equalsIgnoreCase(statusStr)) {
+                if ("CLOSED".equalsIgnoreCase(statusStr) || "HUY_TRA".equalsIgnoreCase(statusStr) || "EXPORT_OTHER".equalsIgnoreCase(statusStr)) {
                     if (!authSet.contains("MACHINE_EXPORT_OTHER")) {
-                        throw new org.springframework.security.access.AccessDeniedException("Không có quyền xuất khác hoặc đưa máy về kiểm tra");
+                        throw new org.springframework.security.access.AccessDeniedException("Không có quyền xuất khác máy ra khỏi kho");
+                    }
+                } else if ("NEEDS_INSPECTION".equalsIgnoreCase(statusStr) || "DANG_KIEM_TRA".equalsIgnoreCase(statusStr)
+                        || "CAN_KIEM_TRA".equalsIgnoreCase(statusStr)) {
+                    if (!authSet.contains("MACHINE_EXPORT_OTHER") && !authSet.contains("MACHINE_UPDATE") && !authSet.contains("IMPORT_MACHINE") && !authSet.contains("INSPECTION")) {
+                        throw new org.springframework.security.access.AccessDeniedException("Không có quyền cập nhật trạng thái kiểm tra máy");
                     }
                 }
             }

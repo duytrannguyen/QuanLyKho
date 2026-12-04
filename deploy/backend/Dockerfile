@@ -20,4 +20,4 @@ EXPOSE 8080
 # - Xms256m / Xmx512m: Cân bằng bộ nhớ, không gây tràn RAM vật lý
 ENV JAVA_OPTS="-XX:+UseContainerSupport -Xms256m -Xmx512m -XX:+UseG1GC -XX:ParallelGCThreads=1 -XX:ConcGCThreads=1 -XX:CICompilerCount=2 -Xss256k -Djava.awt.headless=true -Djava.security.egd=file:/dev/./urandom -Duser.timezone=Asia/Ho_Chi_Minh -Dfile.encoding=UTF-8"
 
-ENTRYPOINT ["sh", "-c", "exec java ${JAVA_OPTS} -jar app.jar"]
+ENTRYPOINT ["sh", "-c", "exec java ${JAVA_OPTS} -jar app.jar --spring.jpa.hibernate.ddl-auto=update --spring.sql.init.mode=never --app.admin.auto-create=false --app.admin.sync-credentials=false --crm.startup-sync.enabled=false --app.startup-seed.enabled=false"]

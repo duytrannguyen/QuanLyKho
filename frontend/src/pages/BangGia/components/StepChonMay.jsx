@@ -93,7 +93,8 @@ export default function StepChonMay({ selectedConfigs, setSelectedConfigs, onNex
               const uniqueKey = ci.configId || `${p.platformId}_${ci.cpuCode}_${ci.ramCode}_${ci.ssdCode}_${ci.screenSpec}_${ci.gpuCode}`;
               if (!seenKeys.has(uniqueKey)) {
                 seenKeys.add(uniqueKey);
-                const summary = ci.configName || [ci.cpuCode, ci.ramCode, ci.ssdCode, ci.screenSpec, ci.gpuCode].filter(Boolean).join(' / ');
+                const touchText = ci.touchFlag ? (ci.touchFlag === 'YES' ? 'Cảm ứng' : 'Không cảm ứng') : null;
+                const summary = ci.configName || [ci.cpuCode, ci.ramCode, ci.ssdCode, touchText, ci.screenSpec, ci.gpuCode].filter(Boolean).join(' / ');
                 flatConfigs.push({
                   ...ci,
                   uniqueKey,

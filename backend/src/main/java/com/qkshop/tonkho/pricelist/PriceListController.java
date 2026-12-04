@@ -1,5 +1,6 @@
 package com.qkshop.tonkho.pricelist;
 
+import com.qkshop.tonkho.catalog.CatalogService;
 import com.qkshop.tonkho.catalog.PlatformRepository;
 import com.qkshop.tonkho.catalog.Platform;
 import com.qkshop.tonkho.catalog.VariantV2;
@@ -246,12 +247,13 @@ public class PriceListController {
                         .platformId(platform.getPlatformId())
                         .platformCode(platform.getPlatformCode())
                         .platformName(platform.getDisplayName())
-                        .configName(config.getDisplayName())
+                        .configName(CatalogService.ensureTouchInDisplayName(config))
                         .cpuCode(variant.getCpuCode())
                         .gpuCode(variant.getGpuCode())
                         .ramCode(config.getRamCode())
                         .ssdCode(config.getSsdCode())
                         .screenSpec(variant.getScreenSize())
+                        .touchFlag(variant.getTouchFlag())
                         .defaultSalePrice(price)
                         .stockTotal(totalCount)
                         .stockReady(readyCount)
@@ -283,12 +285,13 @@ public class PriceListController {
                             .platformId(platformId)
                             .platformCode(platform.getPlatformCode())
                             .platformName(platform.getDisplayName())
-                            .configName(ai.getConfig().getDisplayName())
+                            .configName(CatalogService.ensureTouchInDisplayName(ai.getConfig()))
                             .cpuCode(ai.getConfig().getVariant() != null ? ai.getConfig().getVariant().getCpuCode() : null)
                             .gpuCode(ai.getConfig().getVariant() != null ? ai.getConfig().getVariant().getGpuCode() : null)
                             .ramCode(ai.getConfig().getRamCode())
                             .ssdCode(ai.getConfig().getSsdCode())
                             .screenSpec(ai.getConfig().getVariant() != null ? ai.getConfig().getVariant().getScreenSize() : null)
+                            .touchFlag(ai.getConfig().getVariant() != null ? ai.getConfig().getVariant().getTouchFlag() : null)
                             .defaultSalePrice(price)
                             .stockTotal(totalCount)
                             .stockReady(readyCount)
@@ -330,6 +333,9 @@ public class PriceListController {
                 && !dto.getSsdCode().toUpperCase().contains("CHƯA") && !dto.getSsdCode().toUpperCase().contains("CH?A")) {
             String ssd = dto.getSsdCode().trim();
             parts.add(ssd.toUpperCase().startsWith("SSD") ? ssd : "SSD " + ssd);
+        }
+        if (dto.getTouchFlag() != null && !dto.getTouchFlag().isBlank()) {
+            parts.add(CatalogService.formatTouchLabel(dto.getTouchFlag()));
         }
         if (dto.getScreenSpec() != null && !dto.getScreenSpec().isBlank()) {
             parts.add(dto.getScreenSpec().trim());

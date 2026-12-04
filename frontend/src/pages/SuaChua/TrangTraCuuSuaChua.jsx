@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { apiSuaChua } from '../../api';
 import { useToast } from '../../contexts/notification/NguCanhThongBao';
 import { useAuth } from '../../contexts/NguCanhXacThuc';
-import { formatCurrency, formatDate, getItemExpiryStatus } from '../../utils/dinh_dang';
+import { formatCurrency, formatDate, getItemExpiryStatus, getIntakeWarrantyMeta } from '../../utils/dinh_dang';
 import { printIntakeTicket, printPaymentInvoice } from '../../utils/inPhieuSuaChua';
 
 export default function TrangTraCuuSuaChua() {
@@ -154,7 +154,11 @@ export default function TrangTraCuuSuaChua() {
                           return end >= new Date();
                         });
 
-                        const hasAnyWarranty = ord.items?.some(it => it.warrantyMonths > 0);
+                        const hasAnyWarranty = ord.items?.some(it =>
+                          it.warrantyMonths > 0 || (it.warrantyPeriod && !String(it.warrantyPeriod).toLowerCase().includes('không') && !String(it.warrantyPeriod).toLowerCase().includes('từ chối'))
+                        );
+                        const isOrderCompleted = (ord.status || '').toUpperCase() === 'COMPLETED';
+                        const isOrderCancelled = (ord.status || '').toUpperCase() === 'CANCELLED';
 
                         return (
                           <tr
@@ -174,10 +178,20 @@ export default function TrangTraCuuSuaChua() {
                               <div className="small text-secondary">
                                 {ord.customerName} {ord.customerPhone && `• ${ord.customerPhone}`}
                               </div>
+                              {(() => {
+                                const rMeta = getIntakeWarrantyMeta(ord.intakeWarrantyType, ord.items, ord.machineWarrantyExpiry, ord.createdDate);
+                                return (
+                                  <div className="mt-1 d-flex flex-wrap align-items-center gap-1">
+                                    <span className={`badge rounded-pill px-2 py-0.5 ${rMeta.badgeClass}`} style={{ fontSize: '0.68rem' }}>
+                                      {rMeta.label}
+                                    </span>
+                                  </div>
+                                );
+                              })()}
                             </td>
                             <td className="py-3">
                               <div className="d-flex flex-wrap gap-1">
-                                {ord.items?.map((it, iIdx) => (
+                                {ord.items && ord.items.length > 0 ? ord.items.map((it, iIdx) => (
                                   <span key={iIdx} className="badge bg-light text-dark border p-1 px-2 fw-normal">
                                     <strong className="text-primary">{it.serviceName}</strong>
                                     {it.quantity > 1 && ` (x${it.quantity})`}
@@ -187,7 +201,9 @@ export default function TrangTraCuuSuaChua() {
                                       <span className="ms-1 text-muted">[KBH]</span>
                                     )}
                                   </span>
-                                ))}
+                                )) : (
+                                  <span className="text-muted small fst-italic">Chưa nhập dịch vụ</span>
+                                )}
                               </div>
                             </td>
                             <td className="py-3 text-end">
@@ -196,7 +212,15 @@ export default function TrangTraCuuSuaChua() {
                               </span>
                             </td>
                             <td className="py-3 text-center">
-                              {hasValidWarranty ? (
+                              {isOrderCancelled ? (
+                                <span className="badge bg-secondary-subtle text-secondary rounded-pill px-2 py-1">
+                                  Đã hủy phiếu
+                                </span>
+                              ) : !isOrderCompleted ? (
+                                <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-2 py-1">
+                                  Chờ hoàn tất (TT 3)
+                                </span>
+                              ) : hasValidWarranty ? (
                                 <span className="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-1">
                                   <ShieldCheck size={12} className="me-1 mb-1 d-inline" /> Còn hạn BH
                                 </span>
@@ -266,6 +290,32 @@ export default function TrangTraCuuSuaChua() {
                     <div className="col-sm-6"><strong>Số điện thoại:</strong> <span className="text-dark fw-bold">{selectedOrderDetail.customerPhone}</span></div>
                     <div className="col-sm-6"><strong>Máy sửa chữa:</strong> <span className="text-primary fw-bold">{selectedOrderDetail.deviceModel}</span></div>
                     <div className="col-sm-6"><strong>Kỹ thuật viên:</strong> {selectedOrderDetail.technicianName || '—'}</div>
+                    {(() => {
+                      const dMeta = getIntakeWarrantyMeta(
+                        selectedOrderDetail.intakeWarrantyType,
+                        selectedOrderDetail.items,
+                        selectedOrderDetail.machineWarrantyExpiry,
+                        selectedOrderDetail.createdDate
+                      );
+                      const DMetaIcon = dMeta.icon;
+                      return (
+                        <div className="col-12 mt-1">
+                          <div className="p-2 rounded-3 bg-white border d-flex flex-wrap align-items-center justify-content-between gap-2">
+                            <div className="d-flex flex-wrap align-items-center gap-2">
+                              <span className={`badge rounded-pill px-2.5 py-1 d-inline-flex align-items-center gap-1 ${dMeta.badgeClass}`}>
+                                <DMetaIcon size={12} />
+                                <span>{dMeta.label}</span>
+                              </span>
+                            </div>
+                            {selectedOrderDetail.machineWarrantyExpiry && (
+                              <span className="text-secondary">
+                                Hạn BH gốc máy: <strong>{formatDate(selectedOrderDetail.machineWarrantyExpiry)}</strong>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
                     {selectedOrderDetail.note && (
                       <div className="col-12 mt-1"><strong>Ghi chú:</strong> <span className="text-muted">{selectedOrderDetail.note}</span></div>
                     )}
@@ -291,8 +341,14 @@ export default function TrangTraCuuSuaChua() {
                       </tr>
                     </thead>
                     <tbody>
-                      {selectedOrderDetail.items?.map((it, idx) => {
-                        const itExp = getItemExpiryStatus(it.warrantyExpiry, it.warrantyPeriod);
+                      {(!selectedOrderDetail.items || selectedOrderDetail.items.length === 0) ? (
+                        <tr>
+                          <td colSpan="6" className="text-center py-4 text-muted small">
+                            Chưa nhập dịch vụ / linh kiện thực hiện (có thể bổ sung sau).
+                          </td>
+                        </tr>
+                      ) : selectedOrderDetail.items.map((it, idx) => {
+                        const itExp = getItemExpiryStatus(it.warrantyExpiry, it.warrantyPeriod, selectedOrderDetail.status);
                         const ItExpIcon = itExp.icon;
 
                         return (
@@ -312,7 +368,9 @@ export default function TrangTraCuuSuaChua() {
                                 <span className="badge bg-secondary-subtle text-secondary">Không BH</span>
                               )}
                             </td>
-                            <td className="text-center fw-bold text-dark">{it.warrantyExpiry || '—'}</td>
+                            <td className="text-center fw-bold text-dark">
+                              {it.warrantyExpiry ? formatDate(it.warrantyExpiry) : (selectedOrderDetail.status === 'COMPLETED' ? '—' : <span className="text-warning-emphasis fw-semibold small">Chờ hoàn tất</span>)}
+                            </td>
                             <td className="pe-3 text-end">
                               <span className={`badge rounded-pill px-2 py-1 small ${itExp.badge}`}>
                                 <ItExpIcon size={12} className="me-1 mb-1 d-inline" />

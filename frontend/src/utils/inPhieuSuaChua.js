@@ -1,4 +1,4 @@
-import { formatCurrency, formatDate } from './dinh_dang';
+import { formatCurrency, formatDate, getIntakeWarrantyMeta } from './dinh_dang';
 import logoQK from '../assets/qkshop_logo.png';
 
 const getLogoUrl = () => (
@@ -18,6 +18,11 @@ export const printIntakeTicket = (order) => {
     alert('Vui lòng cho phép trình duyệt mở popup để in phiếu tiếp nhận');
     return;
   }
+
+  const intakeMeta = getIntakeWarrantyMeta(order.intakeWarrantyType, order.items, order.machineWarrantyExpiry, order.createdDate);
+  const intakeColor = intakeMeta.code === 'IN_WARRANTY'
+    ? '#15803d'
+    : (intakeMeta.code === 'SERVICE_MACHINE' ? '#0284c7' : '#dc2626');
 
   const servicesText = (order.items || []).map((it, idx) => `
     <tr>
@@ -85,10 +90,13 @@ export const printIntakeTicket = (order) => {
     <div class="row-info"><span class="lbl">Số Serial:</span><span class="val font-monospace">${order.deviceSerial || '—'}</span></div>
     <div class="row-info"><span class="lbl">KTV tiếp nhận:</span><span class="val">${order.technicianName || 'QKShop'}</span></div>
     <div class="row-info"><span class="lbl">Trạng thái:</span><span class="val" style="color: #d97706;">${order.status === 'RECEIVED' ? 'Mới tiếp nhận máy' : (order.status || 'Chờ xử lý')}</span></div>
+    <div class="row-info"><span class="lbl">Phân loại lúc nhận:</span><span class="val" style="color: ${intakeColor};">${intakeMeta.printLabel}</span></div>
+    ${order.machineWarrantyExpiry ? `<div class="row-info"><span class="lbl">Hạn BH gốc máy:</span><span class="val">${formatDate(order.machineWarrantyExpiry)}</span></div>` : ''}
   </div>
 
   <div class="condition-box">
-    <div style="font-weight: 700; color: #b45309; margin-bottom: 4px;">TÌNH TRẠNG TIẾP NHẬN & PHỤ KIỆN GỬI KÈM:</div>
+    <div style="font-weight: 700; color: #b45309; margin-bottom: 4px;">PHÂN LOẠI & TÌNH TRẠNG TIẾP NHẬN:</div>
+    <div><strong>• Phân loại lúc tiếp nhận:</strong> <span style="color: ${intakeColor}; font-weight: 700;">${intakeMeta.printLabel}</span></div>
     <div><strong>• Tình trạng máy lúc nhận:</strong> ${order.intakeCondition || order.note || 'Bình thường / Chưa ghi chú'}</div>
     <div><strong>• Phụ kiện gửi kèm:</strong> ${order.accessoriesReceived || 'Chỉ thân máy (Không có phụ kiện)'}</div>
   </div>
@@ -149,12 +157,21 @@ export const printPaymentInvoice = (order) => {
     return;
   }
 
-  const rowsHtml = (order.items || []).map((it, idx) => {
+  const intakeMeta = getIntakeWarrantyMeta(order.intakeWarrantyType, order.items, order.machineWarrantyExpiry, order.createdDate);
+  const intakeColor = intakeMeta.code === 'IN_WARRANTY'
+    ? '#15803d'
+    : (intakeMeta.code === 'SERVICE_MACHINE' ? '#0284c7' : '#dc2626');
+
+  const isCompletedOrder = (order.status || '').toUpperCase() === 'COMPLETED';
+  const rowsHtml = (order.items && order.items.length > 0) ? order.items.map((it, idx) => {
     const pText = it.warrantyPeriod || (it.warrantyMonths > 0 ? it.warrantyMonths + ' Tháng' : 'Không BH');
     const lower = pText.toLowerCase();
     let badgeStyle = lower.includes('từ chối') || lower.includes('tu choi')
       ? 'color: #dc2626; font-weight: 700;'
       : (lower.includes('theo bh') || lower.includes('theo bảo hành') ? 'color: #2563eb; font-weight: 700;' : '');
+    const expiryCell = it.warrantyExpiry
+      ? formatDate(it.warrantyExpiry)
+      : (isCompletedOrder ? '---' : 'Chờ hoàn tất');
 
     return `
       <tr>
@@ -166,10 +183,10 @@ export const printPaymentInvoice = (order) => {
         <td style="text-align:center;">${it.quantity || 1}</td>
         <td style="text-align:right;">${formatCurrency(it.price)} đ</td>
         <td style="text-align:center; ${badgeStyle}">${pText}</td>
-        <td style="text-align:center;">${it.warrantyExpiry || '---'}</td>
+        <td style="text-align:center;">${expiryCell}</td>
       </tr>
     `;
-  }).join('');
+  }).join('') : '<tr><td colspan="6" style="text-align:center;color:#64748b;">Chưa nhập dịch vụ / linh kiện thực hiện</td></tr>';
 
   win.document.write(`<!DOCTYPE html>
 <html lang="vi">
@@ -223,6 +240,8 @@ export const printPaymentInvoice = (order) => {
     <div class="row-info"><span class="lbl">Số Serial:</span><span class="val font-monospace">${order.deviceSerial || '—'}</span></div>
     <div class="row-info"><span class="lbl">KTV thực hiện:</span><span class="val">${order.technicianName || 'QKShop'}</span></div>
     <div class="row-info"><span class="lbl">Trạng thái:</span><span class="val" style="color: #16a34a;">Đã hoàn tất & Giao khách</span></div>
+    <div class="row-info"><span class="lbl">Phân loại lúc nhận:</span><span class="val" style="color: ${intakeColor};">${intakeMeta.printLabel}</span></div>
+    ${order.machineWarrantyExpiry ? `<div class="row-info"><span class="lbl">Hạn BH gốc máy:</span><span class="val">${formatDate(order.machineWarrantyExpiry)}</span></div>` : ''}
   </div>
 
   <table class="table">

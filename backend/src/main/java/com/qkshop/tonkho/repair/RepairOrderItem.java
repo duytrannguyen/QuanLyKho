@@ -47,6 +47,18 @@ public class RepairOrderItem {
     @Transient
     private java.math.BigDecimal orderTotalAmount;
 
+    @Transient
+    private String intakeWarrantyType;
+
+    @Transient
+    private String warrantyClassificationNote;
+
+    @Transient
+    private java.time.LocalDateTime completedAt;
+
+    @Transient
+    private String orderStatus;
+
     @PostLoad
     public void populateOrderDetails() {
         if (repairOrder != null) {
@@ -56,7 +68,11 @@ public class RepairOrderItem {
             this.customerPhone = repairOrder.getCustomerPhone();
             this.deviceModel = repairOrder.getDeviceModel();
             this.createdDate = repairOrder.getCreatedDate();
+            this.completedAt = repairOrder.getCompletedAt();
+            this.orderStatus = repairOrder.getStatus();
             this.orderTotalAmount = repairOrder.getTotalAmount();
+            this.intakeWarrantyType = repairOrder.getIntakeWarrantyType();
+            this.warrantyClassificationNote = repairOrder.getWarrantyClassificationNote();
         }
     }
 

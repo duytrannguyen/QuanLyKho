@@ -1,6 +1,11 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import net from 'node:net'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const rootEnvDir = path.resolve(__dirname, '..')
 
 /**
  * Kiểm tra cổng mạng có bị khóa (EACCES do Windows Hyper-V/WinNAT) hoặc đang bận (EADDRINUSE) hay không
@@ -32,12 +37,16 @@ async function resolveDevPort(preferredPort) {
 }
 
 export default defineConfig(async ({ command, mode }) => {
-  const env = loadEnv(mode, process.cwd(), '');
+  const rootEnv = loadEnv(mode, rootEnvDir, '');
+  const localEnv = loadEnv(mode, process.cwd(), '');
+  const env = { ...rootEnv, ...localEnv };
   const isProd = mode === 'production';
   const preferredPort = Number(env.VITE_PORT) || 5173;
+  const backendPort = Number(env.PORT) || 8080;
   const devPort = command === 'serve' ? await resolveDevPort(preferredPort) : preferredPort;
 
   return {
+    envDir: rootEnvDir,
     plugins: [react()],
     esbuild: {
       drop: isProd ? ['console', 'debugger'] : [],
@@ -63,7 +72,7 @@ export default defineConfig(async ({ command, mode }) => {
       allowedHosts: true,
       proxy: {
         '/api': {
-          target: env.VITE_API_PROXY_TARGET || 'http://localhost:8080',
+          target: env.VITE_API_PROXY_TARGET || `http://localhost:${backendPort}`,
           changeOrigin: true,
         }
       }

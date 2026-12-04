@@ -1,6 +1,6 @@
 import React from 'react';
 import { Wrench, Edit3, Lock, Printer } from 'lucide-react';
-import { formatCurrency, formatDate, getItemExpiryStatus } from '../../utils/dinh_dang';
+import { formatCurrency, formatDate, getItemExpiryStatus, getIntakeWarrantyMeta } from '../../utils/dinh_dang';
 import { printIntakeTicket, printPaymentInvoice } from '../../utils/inPhieuSuaChua';
 
 /**
@@ -8,6 +8,8 @@ import { printIntakeTicket, printPaymentInvoice } from '../../utils/inPhieuSuaCh
  */
 export default function ModalChiTietSuaChua({ order, canEditOrder, onEdit, onClose }) {
   if (!order) return null;
+  const intakeMeta = getIntakeWarrantyMeta(order.intakeWarrantyType, order.items, order.machineWarrantyExpiry, order.createdDate);
+  const IntakeIcon = intakeMeta.icon;
 
   return (
     <div className="modal fade show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1060 }} tabIndex="-1">
@@ -45,11 +47,32 @@ export default function ModalChiTietSuaChua({ order, canEditOrder, onEdit, onClo
                   <strong>Mã hóa đơn:</strong>{' '}
                   <span className="badge bg-warning bg-opacity-20 text-warning-emphasis fw-bold ms-1">{order.orderCode}</span>
                 </div>
-                <div className="col-sm-6"><strong>Ngày thực hiện:</strong> {formatDate(order.createdDate)}</div>
+                <div className="col-sm-6"><strong>Ngày tiếp nhận:</strong> {formatDate(order.createdDate)}</div>
+                <div className="col-sm-6">
+                  <strong>Mốc bắt đầu tính BH:</strong>{' '}
+                  {order.status === 'COMPLETED' && order.completedAt ? (
+                    <span className="text-success fw-bold">{formatDate(order.completedAt)}</span>
+                  ) : (
+                    <span className="text-warning-emphasis fw-semibold">Chờ hoàn tất (TT 3)</span>
+                  )}
+                </div>
                 <div className="col-sm-6"><strong>Khách hàng:</strong> <span className="fw-semibold text-dark">{order.customerName}</span></div>
                 <div className="col-sm-6"><strong>Số điện thoại:</strong> <span className="text-dark fw-bold">{order.customerPhone}</span></div>
                 <div className="col-sm-6"><strong>Thiết bị sửa chữa:</strong> <span className="text-primary fw-bold">{order.deviceModel}</span></div>
                 <div className="col-sm-6"><strong>Kỹ thuật viên:</strong> {order.technicianName || '—'}</div>
+                <div className="col-12 mt-1">
+                  <div className="p-2 rounded-3 bg-white border d-flex flex-wrap align-items-center justify-content-between gap-2 small">
+                    <div className="d-flex flex-wrap align-items-center gap-2">
+                      <span className={`badge rounded-pill px-2.5 py-1 d-inline-flex align-items-center gap-1 ${intakeMeta.badgeClass}`}>
+                        <IntakeIcon size={12} />
+                        <span>{intakeMeta.label}</span>
+                      </span>
+                    </div>
+                    {order.machineWarrantyExpiry && (
+                      <span className="text-secondary">Hạn BH gốc máy: <strong>{formatDate(order.machineWarrantyExpiry)}</strong></span>
+                    )}
+                  </div>
+                </div>
                 {order.note && (
                   <div className="col-12 mt-1"><strong>Ghi chú đơn:</strong> <span className="text-muted">{order.note}</span></div>
                 )}
@@ -75,8 +98,14 @@ export default function ModalChiTietSuaChua({ order, canEditOrder, onEdit, onClo
                   </tr>
                 </thead>
                 <tbody>
-                  {order.items?.map((it, idx) => {
-                    const itExp = getItemExpiryStatus(it.warrantyExpiry);
+                  {(!order.items || order.items.length === 0) ? (
+                    <tr>
+                      <td colSpan="6" className="text-center py-4 text-muted small">
+                        Chưa nhập dịch vụ / linh kiện thực hiện (có thể bổ sung sau).
+                      </td>
+                    </tr>
+                  ) : order.items.map((it, idx) => {
+                    const itExp = getItemExpiryStatus(it.warrantyExpiry, it.warrantyPeriod, order.status);
                     const ItExpIcon = itExp.icon;
 
                     return (
@@ -96,7 +125,9 @@ export default function ModalChiTietSuaChua({ order, canEditOrder, onEdit, onClo
                             <span className="badge bg-secondary bg-opacity-10 text-secondary">Không BH</span>
                           )}
                         </td>
-                        <td className="text-center fw-bold text-dark">{it.warrantyExpiry || '—'}</td>
+                        <td className="text-center fw-bold text-dark">
+                          {it.warrantyExpiry ? formatDate(it.warrantyExpiry) : (order.status === 'COMPLETED' ? '—' : <span className="text-warning-emphasis fw-semibold small">Chờ hoàn tất</span>)}
+                        </td>
                         <td className="pe-3 text-end">
                           <span className={`badge rounded-pill px-2 py-1 small ${itExp.badge}`}>
                             <ItExpIcon size={12} className="me-1 mb-1 d-inline" />

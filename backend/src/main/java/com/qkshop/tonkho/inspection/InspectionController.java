@@ -1,5 +1,6 @@
 package com.qkshop.tonkho.inspection;
 
+import com.qkshop.tonkho.catalog.CatalogService;
 import com.qkshop.tonkho.inspection.dto.UpdateInspectionProgressRequest;
 import com.qkshop.tonkho.core.dto.ApiResponse;
 import com.qkshop.tonkho.inspection.dto.InspectionDTO;
@@ -153,8 +154,9 @@ public class InspectionController {
                 machineName = inventory.getSourceModelText();
             }
             if (inventory.getConfig() != null) {
-                config = inventory.getConfig().getDisplayName() != null
-                        ? inventory.getConfig().getDisplayName()
+                String enrichedConfig = CatalogService.ensureTouchInDisplayName(inventory.getConfig());
+                config = enrichedConfig != null
+                        ? enrichedConfig
                         : inventory.getConfig().getConfigKey();
             }
             intakeAt = inventory.getIntakeAt();
@@ -165,8 +167,9 @@ public class InspectionController {
                 machineName = closedCycle.getProductFullName();
             }
             if (closedCycle.getConfig() != null) {
-                config = closedCycle.getConfig().getDisplayName() != null
-                        ? closedCycle.getConfig().getDisplayName()
+                String enrichedConfig = CatalogService.ensureTouchInDisplayName(closedCycle.getConfig());
+                config = enrichedConfig != null
+                        ? enrichedConfig
                         : closedCycle.getConfig().getConfigKey();
             } else if (closedCycle.getProductSummary() != null && !closedCycle.getProductSummary().isBlank()) {
                 config = closedCycle.getProductSummary();

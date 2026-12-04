@@ -37,6 +37,7 @@ export const apiMayMoc = {
   getBySerial: (serial) => axiosClient.get(`/machines/${serial}`, { silent: true }),
   update: (serial, data) => axiosClient.put(`/machines/${serial}`, data),
   bulkUpdatePrice: (serials, price) => axiosClient.put('/machines/bulk-price', { serials, price }),
+  bulkUpdateConfigAndPrice: (data) => axiosClient.put('/machines/bulk-config-price', data),
   delete: (serial) => axiosClient.delete(`/machines/${serial}`),
   searchHistory: (params) => axiosClient.get('/machines/searchHistory', { params, silent: true }),
   reopenExported: (serial, data) => axiosClient.post(`/machines/${serial}/reopen-exported`, data),
@@ -50,12 +51,14 @@ export const apiNhapKho = {
       headers: { 'X-Request-Id': requestId }
     });
   },
-  submitBatch: (data) => {
-    const requestId = generateUUID();
+  submitBatch: (data, customRequestId) => {
+    const requestId = customRequestId || generateUUID();
     return axiosClient.post('/intake/batch/submit', data, {
       headers: { 'X-Request-Id': requestId }
     });
   },
+  checkBatchSerials: (serials, importType = 'PURCHASE') =>
+    axiosClient.post('/intake/batch/check-serials', { serials, importType }, { silent: true }),
   submitPhuKien: (data) => {
     const requestId = generateUUID();
     return axiosClient.post('/accessory/submit', data, {
@@ -151,8 +154,24 @@ export const apiPhuKien = {
 export const apiSuaChua = {
   getOrders: (params) => axiosClient.get('/repair', { params, silent: true }),
   getOrderById: (id) => axiosClient.get(`/repair/${id}`, { silent: true }),
-  getOrdersBySerial: (serial) => axiosClient.get('/repair/by-serial', { params: { serial }, silent: true }),
-  checkWarrantyEligibility: (serial, phone) => axiosClient.get('/repair/check-warranty-eligibility', { params: { serial, phone }, silent: true }),
+  getOrdersBySerial: (serial, orderCode = '') =>
+    axiosClient.get('/repair/by-serial', {
+      params: {
+        serial: serial || '',
+        ...(orderCode ? { orderCode } : {})
+      },
+      silent: true
+    }),
+  checkWarrantyEligibility: (serial, phone = '', intakeDate = '', orderCode = '') =>
+    axiosClient.get('/repair/check-warranty-eligibility', {
+      params: {
+        serial: serial || '',
+        phone: phone || '',
+        ...(intakeDate ? { intakeDate } : {}),
+        ...(orderCode ? { orderCode } : {})
+      },
+      silent: true
+    }),
   createOrder: (payload) => axiosClient.post('/repair', payload),
   updateOrder: (id, payload) => axiosClient.put(`/repair/${id}`, payload),
   updateOrderStatus: (id, status) => axiosClient.put(`/repair/${id}/status`, { status }),

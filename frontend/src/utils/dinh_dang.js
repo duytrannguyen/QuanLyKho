@@ -1,4 +1,4 @@
-import { AlertCircle, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Clock, ShieldCheck, Wrench } from 'lucide-react';
 
 export const formatCurrency = (value) => {
   if (value === null || value === undefined || value === '') return '';
@@ -182,13 +182,29 @@ export const formatMoney = (val) => {
 /**
  * Đánh giá trạng thái hết hạn bảo hành của một mục / linh kiện / dịch vụ
  */
-export const getItemExpiryStatus = (expiryDate, periodText = '') => {
+export const getItemExpiryStatus = (expiryDate, periodText = '', orderStatus = '') => {
   const lower = (periodText || '').toLowerCase();
   if (lower.includes('từ chối') || lower.includes('tu choi')) {
     return { text: 'Từ chối bảo hành', badge: 'bg-danger-subtle text-danger border border-danger-subtle', icon: AlertCircle };
   }
   if (lower.includes('theo bh') || lower.includes('theo bảo hành')) {
     return { text: 'Theo BH máy (Còn hạn)', badge: 'bg-primary-subtle text-primary border border-primary-subtle', icon: ShieldCheck };
+  }
+  const normalizedStatus = String(orderStatus || '').trim().toUpperCase();
+  const isNoWarranty =
+    lower.includes('không bh') ||
+    lower.includes('không bảo hành') ||
+    lower.includes('khong bh') ||
+    lower === '0' ||
+    lower === '0 tháng' ||
+    lower === '0 ngày' ||
+    lower === 'none';
+
+  if (normalizedStatus === 'CANCELLED') {
+    return { text: 'Đã hủy phiếu', badge: 'bg-secondary-subtle text-secondary border', icon: AlertCircle };
+  }
+  if (normalizedStatus && normalizedStatus !== 'COMPLETED' && !expiryDate && !isNoWarranty && periodText) {
+    return { text: 'Chờ hoàn tất (chưa tính BH)', badge: 'bg-warning-subtle text-warning-emphasis border border-warning-subtle', icon: Clock };
   }
   if (!expiryDate) {
     return { text: periodText || 'Không bảo hành', badge: 'bg-secondary bg-opacity-10 text-secondary', icon: AlertCircle };
@@ -244,6 +260,115 @@ export const taoThongTinKhachVangLai = () => {
     customerPhone: `0999${timestamp}`
   };
 };
+
+/**
+ * Chuẩn hóa nhãn cảm ứng ("Cảm ứng" / "Không cảm ứng") từ touchFlag hoặc chuỗi đầu vào.
+ */
+export const formatTouchLabel = (touchFlag) => {
+  if (touchFlag === null || touchFlag === undefined || touchFlag === '') return '';
+  const upper = String(touchFlag).trim().toUpperCase();
+  if (upper === 'YES' || (upper.includes('CẢM ỨNG') && !upper.includes('KHÔNG'))) {
+    return 'Cảm ứng';
+  }
+  return 'Không cảm ứng';
+};
+
+/**
+ * Đảm bảo chuỗi tên cấu hình luôn hiển thị đầy đủ "Cảm ứng" hoặc "Không cảm ứng"
+ * ngay cả với dữ liệu cũ chưa lưu nhãn này trong displayName.
+ */
+export const formatConfigDisplayName = (rawName, touchFlag, { screenSize, ram, ssd } = {}) => {
+  if (!rawName) return '';
+  const str = String(rawName).trim();
+  if (!str) return '';
+  const touchLabel = formatTouchLabel(touchFlag);
+  if (!touchLabel) return str;
+  if (str.toLowerCase().replace(/\s+/g, '').includes('cảmứng')) {
+    return str;
+  }
+
+  const parts = str.split(/\s*\|\s*/).map(p => p.trim()).filter(Boolean);
+  if (parts.length === 0) return touchLabel;
+
+  let insertIndex = parts.length;
+  const anchors = [screenSize, ram, ssd];
+  for (const anchor of anchors) {
+    if (!anchor || !String(anchor).trim()) continue;
+    const normAnchor = String(anchor).trim().toLowerCase().replace(/\s+/g, '');
+    const foundIdx = parts.findIndex(p => p.toLowerCase().replace(/\s+/g, '') === normAnchor);
+    if (foundIdx >= 0) {
+      insertIndex = foundIdx;
+      break;
+    }
+  }
+  parts.splice(insertIndex, 0, touchLabel);
+  return parts.join(' | ');
+};
+
+/**
+ * Phân loại bảo hành / dịch vụ của thiết bị tại thời điểm tiếp nhận sửa chữa
+ */
+export const INTAKE_WARRANTY_TYPES = {
+  IN_WARRANTY: 'IN_WARRANTY',
+  OUT_OF_WARRANTY: 'OUT_OF_WARRANTY',
+  SERVICE_MACHINE: 'SERVICE_MACHINE',
+};
+
+/**
+ * Xác định thông tin hiển thị phân loại bảo hành / dịch vụ lúc tiếp nhận của một phiếu sửa chữa
+ */
+export const getIntakeWarrantyMeta = (intakeWarrantyType, items = [], machineWarrantyExpiry = null, createdDate = null) => {
+  let resolved = (intakeWarrantyType || '').trim().toUpperCase();
+  if (resolved !== 'IN_WARRANTY' && resolved !== 'OUT_OF_WARRANTY' && resolved !== 'SERVICE_MACHINE') {
+    const hasMachineWarrantyItem = Array.isArray(items) && items.some(it =>
+      String(it?.warrantyPeriod || '').toLowerCase().includes('theo bh')
+    );
+    if (hasMachineWarrantyItem) {
+      resolved = 'IN_WARRANTY';
+    } else if (machineWarrantyExpiry && createdDate) {
+      const exp = new Date(machineWarrantyExpiry);
+      exp.setHours(23, 59, 59, 999);
+      const created = new Date(createdDate);
+      resolved = !isNaN(exp.getTime()) && !isNaN(created.getTime()) && created <= exp
+        ? 'IN_WARRANTY'
+        : 'OUT_OF_WARRANTY';
+    } else {
+      resolved = 'SERVICE_MACHINE';
+    }
+  }
+
+  if (resolved === 'IN_WARRANTY') {
+    return {
+      code: 'IN_WARRANTY',
+      label: 'Lúc tiếp nhận: Còn hạn bảo hành',
+      shortLabel: 'Còn hạn BH',
+      printLabel: 'Còn hạn bảo hành',
+      badgeClass: 'bg-success-subtle text-success border border-success-subtle',
+      icon: ShieldCheck,
+    };
+  }
+
+  if (resolved === 'SERVICE_MACHINE') {
+    return {
+      code: 'SERVICE_MACHINE',
+      label: 'Phân loại: Máy làm dịch vụ',
+      shortLabel: 'Máy làm dịch vụ',
+      printLabel: 'Máy làm dịch vụ',
+      badgeClass: 'bg-info-subtle text-info-emphasis border border-info-subtle',
+      icon: Wrench,
+    };
+  }
+
+  return {
+    code: 'OUT_OF_WARRANTY',
+    label: 'Lúc tiếp nhận: Hết hạn bảo hành',
+    shortLabel: 'Hết hạn BH',
+    printLabel: 'Hết hạn bảo hành',
+    badgeClass: 'bg-danger-subtle text-danger border border-danger-subtle',
+    icon: AlertCircle,
+  };
+};
+
 
 
 

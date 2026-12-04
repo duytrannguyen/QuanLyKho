@@ -2,6 +2,7 @@ package com.qkshop.tonkho.notification;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
@@ -18,8 +19,14 @@ public class NotificationInitializer implements ApplicationRunner {
 
     private final NotificationRepository notificationRepository;
 
+    @Value("${app.startup-seed.enabled:false}")
+    private boolean startupSeedEnabled;
+
     @Override
     public void run(ApplicationArguments args) {
+        if (!startupSeedEnabled) {
+            return;
+        }
         try {
             if (notificationRepository.count() == 0) {
                 log.info("[NOTIFICATION] Khởi tạo thông báo chào mừng hệ thống...");

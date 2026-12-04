@@ -1,17 +1,45 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { 
   X, Printer, Copy, Check, FileText, User, Phone, 
   Calendar, Laptop, ShieldCheck, AlertCircle, 
   Tag, Package, DollarSign, CheckCircle2, UserCheck, 
   Hash, Layers, Cpu, HardDrive, Info, Smartphone,
-  Truck, MapPin, Wrench, Clock, Zap
+  Truck, MapPin, Wrench, Clock, Zap, Lock
 } from 'lucide-react';
-import { dinhDangTien, formatDate, getCleanWarrantyType } from '../../utils/dinh_dang';
+import { apiSuaChua } from '../../api';
+import { useAuth } from '../../contexts/NguCanhXacThuc';
+import { useToast } from '../../contexts/notification/NguCanhThongBao';
+import { dinhDangTien, formatDate, getCleanWarrantyType, getIntakeWarrantyMeta, INTAKE_WARRANTY_TYPES } from '../../utils/dinh_dang';
 import { CategoryBadge, OrderStatusBadge } from './HoaDonKhachHang';
 import logoQK from '../../assets/qkshop_logo.png';
 
-export default function ModalChiTietHoaDonCRM({ order, onClose }) {
+export default function ModalChiTietHoaDonCRM({ order, onClose, onReceiveRepair }) {
+  const navigate = useNavigate();
+  const { hasPermission, requirePermission } = useAuth();
+  const { showToast } = useToast();
+  const canRepair = hasPermission('SERVICE_REPAIR');
   const [copiedKey, setCopiedKey] = useState(null);
+  const [repairHistory, setRepairHistory] = useState([]);
+  const [loadingRepairs, setLoadingRepairs] = useState(false);
+
+  const isMachineOrder = !order?.orderCategory || order.orderCategory === 'MACHINE';
+
+  useEffect(() => {
+    if (!order || !isMachineOrder) {
+      setRepairHistory([]);
+      return;
+    }
+    const serial = order.serialKeys || '';
+    const orderCode = order.transactionId || order.matchedCycleId || '';
+    if (!serial && !orderCode) return;
+
+    setLoadingRepairs(true);
+    apiSuaChua.getOrdersBySerial(serial, orderCode)
+      .then((res) => setRepairHistory(res?.data?.data || res?.data || []))
+      .catch(() => setRepairHistory([]))
+      .finally(() => setLoadingRepairs(false));
+  }, [order, isMachineOrder]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -719,13 +747,26 @@ export default function ModalChiTietHoaDonCRM({ order, onClose }) {
                         </div>
                       )}
 
-                      {order.orderCategory === 'REPAIR' && (order.deviceSerial || order.intakeCondition || order.accessoriesReceived || order.promisedDate || order.repairStatus) && (
+                      {order.orderCategory === 'REPAIR' && (order.deviceSerial || order.intakeCondition || order.accessoriesReceived || order.promisedDate || order.repairStatus || order.intakeWarrantyType) && (
                         <div className="col-12">
                           <div className="d-flex align-items-start gap-2">
                             <Wrench size={18} className="text-secondary mt-1 flex-shrink-0" />
                             <div className="w-100">
-                              <div className="text-muted small fw-semibold mb-2">Thông tin tiếp nhận sửa chữa</div>
+                              <div className="text-muted small fw-semibold mb-2">Thông tin tiếp nhận sửa chữa & Phân loại bảo hành</div>
                               <div className="bg-light border rounded-3 p-3 d-flex flex-column gap-2 small">
+                                {(() => {
+                                  const meta = getIntakeWarrantyMeta(order.intakeWarrantyType, order.detailItems, order.machineWarrantyExpiry, order.saleDate);
+                                  const MetaIcon = meta.icon;
+                                  return (
+                                    <div className="d-flex justify-content-between align-items-center flex-wrap gap-1 pb-1 border-bottom">
+                                      <span className="text-muted">Phân loại lúc tiếp nhận:</span>
+                                      <span className={`badge rounded-pill px-2.5 py-1 d-inline-flex align-items-center gap-1 ${meta.badgeClass}`}>
+                                        <MetaIcon size={12} />
+                                        <span>{meta.label}</span>
+                                      </span>
+                                    </div>
+                                  );
+                                })()}
                                 {order.deviceSerial && (
                                   <div className="d-flex justify-content-between">
                                     <span className="text-muted">Serial máy tiếp nhận:</span>
@@ -887,6 +928,71 @@ export default function ModalChiTietHoaDonCRM({ order, onClose }) {
                   </div>
                 )}
 
+                {/* Khối Lịch sử sửa chữa & Phân loại bảo hành của thiết bị (Đối với đơn Máy móc) */}
+                {isMachineOrder && (
+                  <div className="card border-0 shadow-sm rounded-4 overflow-hidden">
+                    <div className="card-header bg-white border-bottom py-3 px-4 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                      <h6 className="fw-bold text-dark m-0 d-flex align-items-center gap-2">
+                        <div className="bg-warning bg-opacity-15 p-1 rounded text-warning-emphasis"><Wrench size={16} /></div>
+                        Lịch sử Tiếp nhận Sửa chữa & Phân loại ({repairHistory.length})
+                      </h6>
+                      {order.serialKeys && (
+                        <span className="badge bg-light text-secondary border font-monospace">SN: {order.serialKeys}</span>
+                      )}
+                    </div>
+                    <div className="card-body p-4">
+                      {loadingRepairs ? (
+                        <div className="text-center py-3 text-muted small">
+                          <span className="spinner-border spinner-border-sm text-primary me-2" />
+                          Đang tải lịch sử sửa chữa...
+                        </div>
+                      ) : repairHistory.length === 0 ? (
+                        <div className="text-center py-3 bg-light rounded-3 border small text-secondary">
+                          Chưa phát sinh lịch sử tiếp nhận sửa chữa / bảo dưỡng cho thiết bị này.
+                        </div>
+                      ) : (
+                        <div className="d-flex flex-column gap-2.5">
+                          {repairHistory.map((rep) => {
+                            const repMeta = getIntakeWarrantyMeta(
+                              rep.intakeWarrantyType,
+                              rep.items,
+                              rep.machineWarrantyExpiry,
+                              rep.createdDate
+                            );
+                            const RepMetaIcon = repMeta.icon;
+                            return (
+                              <div key={rep.id} className="p-3 rounded-3 border bg-light small">
+                                <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1.5">
+                                  <div className="d-flex flex-wrap align-items-center gap-2">
+                                    <span className="badge bg-primary font-monospace">{rep.orderCode}</span>
+                                    <span className="text-muted">{formatDate(rep.createdDate)}</span>
+                                    <span className={`badge rounded-pill px-2 py-0.5 d-inline-flex align-items-center gap-1 ${repMeta.badgeClass}`}>
+                                      <RepMetaIcon size={11} />
+                                      <span>{repMeta.label}</span>
+                                    </span>
+                                  </div>
+                                  <span className="fw-bold text-danger">{dinhDangTien(rep.totalAmount || 0)} đ</span>
+                                </div>
+                                {rep.intakeCondition && (
+                                  <div className="text-secondary mb-1">
+                                    <strong>Tình trạng lúc nhận:</strong> {rep.intakeCondition}
+                                  </div>
+                                )}
+                                {Array.isArray(rep.items) && rep.items.length > 0 && (
+                                  <div className="text-dark mt-1">
+                                    <strong>Hạng mục:</strong>{' '}
+                                    {rep.items.map((it) => `${it.serviceName} (${it.warrantyPeriod || 'Không BH'}${it.warrantyExpiry ? ` - Đến ${formatDate(it.warrantyExpiry)}` : (rep.status !== 'COMPLETED' && rep.status !== 'CANCELLED' ? ' - Chờ hoàn tất' : '')})`).join(', ')}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
               </div>
             </div>
 
@@ -895,13 +1001,48 @@ export default function ModalChiTietHoaDonCRM({ order, onClose }) {
           {/* --- MODAL FOOTER --- */}
           <div className="modal-footer bg-white border-top px-4 py-3 d-flex flex-wrap justify-content-between align-items-center gap-3">
             <div className="text-muted small d-none d-md-block">
-              Nhấn <strong>"In hóa đơn"</strong> để xuất phiếu bảo hành bản cứng cho khách hàng.
+              Nhấn <strong>"In Phiếu Bảo Hành"</strong> để xuất phiếu bản cứng cho khách hàng.
             </div>
-            <div className="d-flex flex-grow-1 flex-md-grow-0 gap-2 w-100 w-md-auto">
-              <button type="button" className="btn btn-light border text-secondary rounded-pill px-4 flex-grow-1 flex-md-grow-0 fw-medium" onClick={onClose}>
+            <div className="d-flex flex-wrap flex-grow-1 flex-md-grow-0 gap-2 w-100 w-md-auto justify-content-end">
+              <button type="button" className="btn btn-light border text-secondary rounded-pill px-4 fw-medium" onClick={onClose}>
                 Đóng
               </button>
-              <button type="button" className="btn btn-primary rounded-pill px-4 flex-grow-1 flex-md-grow-0 d-flex align-items-center justify-content-center gap-2 shadow-sm hover-primary fw-medium" onClick={handlePrint}>
+              {isMachineOrder && !order.isWarrantyVoided && (
+                <button
+                  type="button"
+                  className="btn btn-warning text-dark rounded-pill px-4 d-flex align-items-center justify-content-center gap-2 shadow-sm fw-bold"
+                  onClick={() => {
+                    if (!requirePermission('SERVICE_REPAIR', showToast, 'Tiếp nhận sửa chữa thiết bị')) return;
+                    if (onReceiveRepair) {
+                      onReceiveRepair(order);
+                      return;
+                    }
+                    const primarySn = order.serialKeys ? String(order.serialKeys).split(/[,;|]/)[0].trim() : '';
+                    const wType = warrantyStatus.status === 'ACTIVE'
+                      ? INTAKE_WARRANTY_TYPES.IN_WARRANTY
+                      : INTAKE_WARRANTY_TYPES.OUT_OF_WARRANTY;
+                    const params = new URLSearchParams();
+                    if (primarySn) params.set('prefillSerial', primarySn);
+                    if (order.customerName) params.set('prefillCustomer', order.customerName);
+                    if (order.customerPhone) params.set('prefillPhone', order.customerPhone);
+                    if (order.productName) params.set('prefillModel', order.productName);
+                    if (order.transactionId) params.set('prefillSourceOrder', order.transactionId);
+                    params.set('prefillWarrantyType', wType);
+                    if (order.warrantyExpiry) params.set('prefillExpiry', String(order.warrantyExpiry).slice(0, 10));
+                    onClose();
+                    navigate(`/dich-vu-sua-chua?${params.toString()}`);
+                  }}
+                >
+                  <Wrench size={16} />
+                  <span>
+                    {warrantyStatus.status === 'EXPIRED'
+                      ? 'Tiếp nhận sửa chữa (Hết hạn BH)'
+                      : 'Tiếp nhận bảo hành / sửa chữa'}
+                  </span>
+                  {!canRepair && <Lock size={13} className="text-danger" />}
+                </button>
+              )}
+              <button type="button" className="btn btn-primary rounded-pill px-4 d-flex align-items-center justify-content-center gap-2 shadow-sm hover-primary fw-medium" onClick={handlePrint}>
                 <Printer size={18} /> In Phiếu Bảo Hành
               </button>
             </div>

@@ -134,10 +134,9 @@ docker compose up -d --build
 ## 🎉 5. Truy Cập Hệ Thống & Tài Khoản Quản Trị
 
 - **Địa chỉ truy cập Web:** `http://<IP_CỦA_VPS>` (Cổng 80 mặc định).
-- **Thông tin tài khoản Quản trị viên mặc định:**
-  - **Tên đăng nhập:** `admin` (hoặc email: `admin@qkshop.vn`)
-  - **Mật khẩu:** `admin123`
-  - **Vai trò:** `SUPERADMIN` (Quản trị viên tối cao)
+- **Thông tin tài khoản đăng nhập:**
+  - Hệ thống sử dụng trực tiếp **các tài khoản quản trị và nhân viên đã có sẵn trong cơ sở dữ liệu** (`database/init/01_qkshop_tonkho_full.sql`), không tự động khởi tạo hoặc ghi đè thêm tài khoản gốc mới (`ADMIN_AUTO_CREATE=false`).
+  - Tài khoản quản trị tối cao (`SUPERADMIN`) trong CSDL: `admin@qkshop.vn` (đăng nhập bằng mật khẩu hiện có trong CSDL của bạn).
 - **Hệ thống dữ liệu:**
   - Hệ thống tự động nạp nguyên vẹn toàn bộ các bảng dữ liệu, chỉ mục (Indexes) và sản phẩm, tồn kho, đơn hàng từ file khởi tạo `database/init/01_qkshop_tonkho_full.sql`.
 - **Kết nối Tên miền & SSL (Tùy chọn):** Trỏ bản ghi A của tên miền (ví dụ `kho.qkshop.vn`) về IP VPS và bật SSL qua Cloudflare (chế độ Flexible/Full) hoặc Certbot Nginx.
@@ -171,14 +170,15 @@ docker compose logs -f --tail=100 backend
 docker compose restart
 ```
 
-### 2. Cập nhật phiên bản mới (Sau khi đóng gói từ máy local)
-Khi có tính năng mới hoặc sửa lỗi:
-1. Tại máy tính: Chạy `dong_goi.bat` để tạo file `qkshop-vps-deploy.zip` mới.
+### 2. Cập nhật phiên bản mới (Chỉ cập nhật Frontend & Backend, giữ nguyên 100% CSDL)
+Khi có tính năng mới hoặc sửa lỗi mà không thay đổi CSDL:
+1. Tại máy tính: Đóng gói lại gói cập nhật `qkshop-vps-deploy.zip` (chỉ chứa `backend/`, `frontend/`, `HUONG_DAN_VPS.md`).
 2. Upload file zip đè lên VPS.
-3. Chạy 2 lệnh cập nhật không gián đoạn:
+3. Chạy lệnh cập nhật **chỉ riêng 2 container `backend` và `frontend`** (không đụng tới `db` hay `.env`):
    ```bash
+   cd /opt/qkshop
    sudo unzip -o qkshop-vps-deploy.zip -d /opt/qkshop
-   cd /opt/qkshop && docker compose up -d --build
+   docker compose up -d --build --no-deps backend frontend
    ```
 
 ### 3. Tối ưu dung lượng ổ cứng (Đặc biệt quan trọng với gói 20 GB SSD)

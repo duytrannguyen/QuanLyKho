@@ -28,12 +28,74 @@ public class RepairOrderService {
     private final com.qkshop.tonkho.core.service.InvoiceCodeService invoiceCodeService;
     private final com.qkshop.tonkho.inventory.ClosedCycleRepository closedCycleRepository;
     private final com.qkshop.tonkho.inventory.ActiveInventoryRepository activeInventoryRepository;
+    private final com.qkshop.tonkho.salesreport.SalesOrderRepository salesOrderRepository;
+    private final com.qkshop.tonkho.crm.CrmQueryService crmQueryService;
+
+    private static final java.time.format.DateTimeFormatter VN_DATE_FMT =
+            java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     public List<RepairOrder> getAllOrders(String keyword) {
+        return getAllOrders(keyword, null);
+    }
+
+    public List<RepairOrder> getAllOrders(String keyword, String intakeWarrantyType) {
+        List<RepairOrder> list;
         if (keyword != null && !keyword.trim().isEmpty()) {
-            return repairOrderRepository.searchOrders(keyword.trim());
+            list = repairOrderRepository.searchOrders(keyword.trim());
+        } else {
+            list = repairOrderRepository.findAllByOrderByCreatedDateDesc();
         }
-        return repairOrderRepository.findAllByOrderByCreatedDateDesc();
+        String normalizedFilter = normalizeIntakeWarrantyType(intakeWarrantyType);
+        if (normalizedFilter != null) {
+            return list.stream()
+                    .filter(o -> normalizedFilter.equals(resolveEffectiveIntakeWarrantyType(o)))
+                    .toList();
+        }
+        return list;
+    }
+
+    public static String normalizeIntakeWarrantyType(Object raw) {
+        if (raw == null) return null;
+        String s = raw.toString().trim().toUpperCase(java.util.Locale.ROOT);
+        if (s.isEmpty() || "ALL".equals(s)) return null;
+        if ("IN_WARRANTY".equals(s) || "CON_HAN".equals(s) || "CON_BAO_HANH".equals(s)
+                || s.contains("CÒN HẠN") || s.contains("CON HAN") || "VALID".equals(s)) {
+            return RepairOrder.WARRANTY_TYPE_IN_WARRANTY;
+        }
+        if ("OUT_OF_WARRANTY".equals(s) || "HET_HAN".equals(s) || "HET_BAO_HANH".equals(s)
+                || s.contains("HẾT HẠN") || s.contains("HET HAN") || s.contains("HẾT BẢO HÀNH")
+                || "EXPIRED".equals(s)) {
+            return RepairOrder.WARRANTY_TYPE_OUT_OF_WARRANTY;
+        }
+        if ("SERVICE_MACHINE".equals(s) || "MAY_DICH_VU".equals(s) || "MAY_LAM_DICH_VU".equals(s)
+                || "DICH_VU".equals(s) || s.contains("DỊCH VỤ") || s.contains("DICH VU")
+                || "EXTERNAL".equals(s) || "EXTERNAL_MACHINE".equals(s)) {
+            return RepairOrder.WARRANTY_TYPE_SERVICE_MACHINE;
+        }
+        return null;
+    }
+
+    public static String resolveEffectiveIntakeWarrantyType(RepairOrder order) {
+        if (order == null) return RepairOrder.WARRANTY_TYPE_SERVICE_MACHINE;
+        String normalized = normalizeIntakeWarrantyType(order.getIntakeWarrantyType());
+        if (normalized != null) return normalized;
+        if (order.getItems() != null) {
+            boolean hasMachineWarranty = order.getItems().stream()
+                    .anyMatch(it -> it.getWarrantyPeriod() != null
+                            && it.getWarrantyPeriod().toLowerCase(java.util.Locale.ROOT).contains("theo bh"));
+            if (hasMachineWarranty) {
+                return RepairOrder.WARRANTY_TYPE_IN_WARRANTY;
+            }
+        }
+        if (order.getMachineWarrantyExpiry() != null && order.getCreatedDate() != null) {
+            return !order.getCreatedDate().toLocalDate().isAfter(order.getMachineWarrantyExpiry())
+                    ? RepairOrder.WARRANTY_TYPE_IN_WARRANTY
+                    : RepairOrder.WARRANTY_TYPE_OUT_OF_WARRANTY;
+        }
+        if (order.getSourceOrderCode() != null && !order.getSourceOrderCode().isBlank()) {
+            return RepairOrder.WARRANTY_TYPE_OUT_OF_WARRANTY;
+        }
+        return RepairOrder.WARRANTY_TYPE_SERVICE_MACHINE;
     }
 
     public RepairOrder getOrderById(Long id) {
@@ -62,11 +124,17 @@ public class RepairOrderService {
             throw new IllegalArgumentException("Vui lòng nhập tên máy của khách (VD: Dell XPS 9500)");
         }
 
-        List<Map<String, Object>> itemsReq = (List<Map<String, Object>>) payload.get("services");
-        if (itemsReq == null || itemsReq.isEmpty()) {
-            throw new IllegalArgumentException("Vui lòng nhập ít nhất 1 dịch vụ hoặc linh kiện sửa chữa");
+        List<Map<String, Object>> rawItemsReq = (List<Map<String, Object>>) payload.get("services");
+        List<Map<String, Object>> itemsReq = new java.util.ArrayList<>();
+        if (rawItemsReq != null) {
+            for (Map<String, Object> row : rawItemsReq) {
+                if (row != null && row.get("serviceName") != null && !row.get("serviceName").toString().trim().isEmpty()) {
+                    itemsReq.add(row);
+                }
+            }
         }
 
+        boolean hasExplicitCreatedDate = false;
         LocalDateTime createdDate = LocalDateTime.now();
         Object dateObj = payload.get("createdDate");
         if (dateObj != null && !dateObj.toString().trim().isEmpty()) {
@@ -74,8 +142,10 @@ public class RepairOrderService {
             try {
                 if (strDate.length() == 10) {
                     createdDate = java.time.LocalDate.parse(strDate).atStartOfDay();
+                    hasExplicitCreatedDate = true;
                 } else {
                     createdDate = LocalDateTime.parse(strDate);
+                    hasExplicitCreatedDate = true;
                 }
             } catch (Exception ignored) {}
         }
@@ -86,26 +156,96 @@ public class RepairOrderService {
         String initialStatus = payload.get("status") != null && !payload.get("status").toString().trim().isEmpty()
                 ? payload.get("status").toString().trim().toUpperCase()
                 : "RECEIVED";
+        boolean isInitialCompleted = "COMPLETED".equals(initialStatus);
+        LocalDateTime initialCompletedAt = null;
+        if (isInitialCompleted) {
+            initialCompletedAt = parseCompletedAt(payload.get("completedAt"), payload.get("completedDate"));
+            if (initialCompletedAt == null) {
+                LocalDateTime now = LocalDateTime.now();
+                initialCompletedAt = (hasExplicitCreatedDate && createdDate.toLocalDate().isBefore(now.toLocalDate()))
+                        ? createdDate
+                        : now;
+            }
+        }
+        LocalDate warrantyBaseDate = isInitialCompleted ? initialCompletedAt.toLocalDate() : null;
 
         String deviceSerial = payload.get("deviceSerial") != null ? payload.get("deviceSerial").toString().trim() : null;
+        if (deviceSerial != null && deviceSerial.isEmpty()) {
+            deviceSerial = null;
+        }
+        String requestedSourceOrder = payload.get("sourceOrderCode") != null ? payload.get("sourceOrderCode").toString().trim() : null;
+        if (requestedSourceOrder != null && requestedSourceOrder.isEmpty()) {
+            requestedSourceOrder = null;
+        }
+
+        LocalDate baseDate = createdDate.toLocalDate();
+        Map<String, Object> eligibility = checkWarrantyEligibility(deviceSerial, customerPhone, baseDate, requestedSourceOrder);
 
         // Kiểm tra tính hợp lệ bảo hành: Nếu máy đã thu lại thì từ chối tiếp nhận bảo hành miễn phí (0đ hoặc theo BH)
-        if (deviceSerial != null && !deviceSerial.isEmpty()) {
-            Map<String, Object> eligibility = checkWarrantyEligibility(deviceSerial, customerPhone);
-            if (Boolean.TRUE.equals(eligibility.get("isReturned"))) {
-                for (Map<String, Object> itemReq : itemsReq) {
-                    BigDecimal price = parseBigDecimal(itemReq.get("price"), BigDecimal.ZERO);
-                    String wPeriod = itemReq.get("warrantyPeriod") != null ? itemReq.get("warrantyPeriod").toString().toLowerCase() : "";
-                    String sName = itemReq.get("serviceName") != null ? itemReq.get("serviceName").toString().toLowerCase() : "";
-                    if (price.compareTo(BigDecimal.ZERO) <= 0
-                            || wPeriod.contains("theo bh")
-                            || wPeriod.contains("bảo hành máy")
-                            || sName.contains("bảo hành")
-                            || sName.contains("rma")) {
-                        throw new IllegalArgumentException("Từ chối tiếp nhận bảo hành: Máy có số Serial " + deviceSerial
-                                + " đã được shop thu lại về kho. Toàn bộ gói bảo hành của khách hàng trước đó đã BỊ HỦY. Cửa hàng chỉ tiếp nhận sửa chữa dịch vụ tính phí (vui lòng nhập giá dịch vụ > 0đ).");
-                    }
+        if (Boolean.TRUE.equals(eligibility.get("isReturned"))) {
+            String explicitWarrantyType = normalizeIntakeWarrantyType(payload.get("intakeWarrantyType"));
+            if (RepairOrder.WARRANTY_TYPE_IN_WARRANTY.equals(explicitWarrantyType)) {
+                throw new IllegalArgumentException("Từ chối phân loại Còn hạn bảo hành: Máy có số Serial " + deviceSerial
+                        + " đã được shop thu lại về kho, gói bảo hành cũ đã BỊ HỦY. Chỉ tiếp nhận sửa chữa theo diện Hết hạn bảo hành (dịch vụ tính phí).");
+            }
+            for (Map<String, Object> itemReq : itemsReq) {
+                BigDecimal price = parseBigDecimal(itemReq.get("price"), BigDecimal.ZERO);
+                String wPeriod = itemReq.get("warrantyPeriod") != null ? itemReq.get("warrantyPeriod").toString().toLowerCase() : "";
+                String sName = itemReq.get("serviceName") != null ? itemReq.get("serviceName").toString().toLowerCase() : "";
+                if (price.compareTo(BigDecimal.ZERO) <= 0
+                        || wPeriod.contains("theo bh")
+                        || wPeriod.contains("bảo hành máy")
+                        || sName.contains("bảo hành")
+                        || sName.contains("rma")) {
+                    throw new IllegalArgumentException("Từ chối tiếp nhận bảo hành: Máy có số Serial " + deviceSerial
+                            + " đã được shop thu lại về kho. Toàn bộ gói bảo hành của khách hàng trước đó đã BỊ HỦY. Cửa hàng chỉ tiếp nhận sửa chữa dịch vụ tính phí (vui lòng nhập giá dịch vụ > 0đ).");
                 }
+            }
+        }
+
+        String resolvedIntakeWarrantyType = normalizeIntakeWarrantyType(payload.get("intakeWarrantyType"));
+        if (resolvedIntakeWarrantyType == null) {
+            resolvedIntakeWarrantyType = normalizeIntakeWarrantyType(eligibility.get("suggestedIntakeWarrantyType"));
+        }
+        if (resolvedIntakeWarrantyType == null) {
+            resolvedIntakeWarrantyType = RepairOrder.WARRANTY_TYPE_SERVICE_MACHINE;
+        }
+
+        if (!RepairOrder.WARRANTY_TYPE_IN_WARRANTY.equals(resolvedIntakeWarrantyType)) {
+            String typeText = RepairOrder.WARRANTY_TYPE_SERVICE_MACHINE.equals(resolvedIntakeWarrantyType)
+                    ? "Máy làm dịch vụ"
+                    : "Hết hạn bảo hành";
+            for (Map<String, Object> itemReq : itemsReq) {
+                String wPeriod = itemReq.get("warrantyPeriod") != null ? itemReq.get("warrantyPeriod").toString().toLowerCase() : "";
+                String sName = itemReq.get("serviceName") != null ? itemReq.get("serviceName").toString().trim() : "Dịch vụ";
+                if (wPeriod.contains("theo bh") || wPeriod.contains("bảo hành máy")) {
+                    throw new IllegalArgumentException("Dịch vụ \"" + sName + "\": Máy tiếp nhận thuộc phân loại " + typeText + " nên không thể áp dụng gói \"Theo BH máy (Còn hạn)\". Vui lòng chọn thời hạn bảo hành riêng cho hạng mục sửa chữa (VD: Không bảo hành, Bao test 7 ngày, 1 Tháng, 6 Tháng...).");
+                }
+            }
+        }
+
+        String classificationNote = payload.get("warrantyClassificationNote") != null
+                ? payload.get("warrantyClassificationNote").toString().trim()
+                : null;
+        if (classificationNote != null && classificationNote.isEmpty()) {
+            classificationNote = null;
+        }
+
+        LocalDate machineWarrantyExpiry = null;
+        if (payload.get("machineWarrantyExpiry") != null && !payload.get("machineWarrantyExpiry").toString().trim().isEmpty()) {
+            try {
+                machineWarrantyExpiry = LocalDate.parse(payload.get("machineWarrantyExpiry").toString().trim().substring(0, 10));
+            } catch (Exception ignored) {}
+        }
+        if (machineWarrantyExpiry == null && eligibility.get("warrantyExpiry") instanceof LocalDate expDate) {
+            machineWarrantyExpiry = expDate;
+        }
+
+        String resolvedSourceOrderCode = requestedSourceOrder;
+        if (resolvedSourceOrderCode == null && eligibility.get("sourceOrderCode") != null) {
+            String autoCode = eligibility.get("sourceOrderCode").toString().trim();
+            if (!autoCode.isEmpty()) {
+                resolvedSourceOrderCode = autoCode;
             }
         }
 
@@ -128,14 +268,18 @@ public class RepairOrderService {
                 .accessoriesReceived(accessoriesReceived)
                 .promisedDate(promisedDate)
                 .createdDate(createdDate)
+                .completedAt(initialCompletedAt)
                 .technicianName(payload.get("technicianName") != null ? payload.get("technicianName").toString().trim() : null)
                 .note(payload.get("note") != null ? payload.get("note").toString().trim() : null)
+                .intakeWarrantyType(resolvedIntakeWarrantyType)
+                .warrantyClassificationNote(classificationNote)
+                .machineWarrantyExpiry(machineWarrantyExpiry)
+                .sourceOrderCode(resolvedSourceOrderCode)
                 .status(initialStatus)
                 .totalAmount(BigDecimal.ZERO)
                 .build();
 
         BigDecimal totalAmount = BigDecimal.ZERO;
-        LocalDate baseDate = createdDate.toLocalDate();
 
         for (Map<String, Object> itemReq : itemsReq) {
             String serviceName = (String) itemReq.get("serviceName");
@@ -149,25 +293,25 @@ public class RepairOrderService {
             if (itemReq.get("warrantyPeriod") != null) {
                 warrantyPeriod = itemReq.get("warrantyPeriod").toString().trim();
             }
-
-            LocalDate warrantyExpiry = null;
-            if (itemReq.get("warrantyExpiry") != null && !itemReq.get("warrantyExpiry").toString().trim().isEmpty()) {
-                try {
-                    warrantyExpiry = LocalDate.parse(itemReq.get("warrantyExpiry").toString().trim());
-                } catch (Exception ignored) {}
+            if ((warrantyPeriod == null || warrantyPeriod.isEmpty()) && warrantyMonths > 0) {
+                warrantyPeriod = warrantyMonths + " Tháng";
             }
 
-            if (warrantyExpiry == null) {
-                if (warrantyPeriod != null && !warrantyPeriod.isEmpty()) {
-                    warrantyExpiry = calculateExpiryFromPeriod(baseDate, warrantyPeriod);
-                } else if (warrantyMonths > 0) {
-                    warrantyExpiry = baseDate.plusMonths(warrantyMonths);
-                    warrantyPeriod = warrantyMonths + " Tháng";
+            // Thời hạn bảo hành chỉ bắt đầu tính khi phiếu ở trạng thái 3 (COMPLETED)
+            LocalDate warrantyExpiry = null;
+            if (isInitialCompleted) {
+                if (itemReq.get("warrantyExpiry") != null && !itemReq.get("warrantyExpiry").toString().trim().isEmpty()) {
+                    try {
+                        warrantyExpiry = LocalDate.parse(itemReq.get("warrantyExpiry").toString().trim());
+                    } catch (Exception ignored) {}
+                }
+                if (warrantyExpiry == null) {
+                    warrantyExpiry = calculateItemWarrantyExpiry(warrantyBaseDate, warrantyPeriod, warrantyMonths);
                 }
             }
 
             String sku = (String) itemReq.get("sku");
-            if (sku != null && !sku.trim().isEmpty()) {
+            if (!"CANCELLED".equals(initialStatus) && sku != null && !sku.trim().isEmpty()) {
                 deductItemStock(sku.trim(), quantity, price, orderCode, customerName.trim(), customerPhone.trim(), deviceModel.trim(), order.getTechnicianName());
             }
 
@@ -232,7 +376,12 @@ public class RepairOrderService {
             order.setNote((String) payload.get("note"));
         }
         if (payload.containsKey("deviceSerial")) {
-            order.setDeviceSerial((String) payload.get("deviceSerial"));
+            String rawSerial = payload.get("deviceSerial") != null ? payload.get("deviceSerial").toString().trim() : null;
+            order.setDeviceSerial(rawSerial != null && !rawSerial.isEmpty() ? rawSerial : null);
+        }
+        if (payload.containsKey("sourceOrderCode")) {
+            String rawSrc = payload.get("sourceOrderCode") != null ? payload.get("sourceOrderCode").toString().trim() : null;
+            order.setSourceOrderCode(rawSrc != null && !rawSrc.isEmpty() ? rawSrc : null);
         }
         if (payload.containsKey("intakeCondition")) {
             order.setIntakeCondition((String) payload.get("intakeCondition"));
@@ -263,24 +412,81 @@ public class RepairOrderService {
             } catch (Exception ignored) {}
         }
 
-        List<Map<String, Object>> itemsReq = (List<Map<String, Object>>) payload.get("services");
-        if (itemsReq != null) {
+        LocalDate evalBaseDate = order.getCreatedDate() != null ? order.getCreatedDate().toLocalDate() : LocalDate.now();
+        Map<String, Object> eligibility = checkWarrantyEligibility(
+                order.getDeviceSerial(), order.getCustomerPhone(), evalBaseDate, order.getSourceOrderCode());
+
+        if (payload.containsKey("intakeWarrantyType")) {
+            String normalizedType = normalizeIntakeWarrantyType(payload.get("intakeWarrantyType"));
+            if (normalizedType != null) {
+                if (Boolean.TRUE.equals(eligibility.get("isReturned"))
+                        && RepairOrder.WARRANTY_TYPE_IN_WARRANTY.equals(normalizedType)) {
+                    throw new IllegalArgumentException("Từ chối phân loại Còn hạn bảo hành: Máy có số Serial "
+                            + order.getDeviceSerial() + " đã được shop thu lại về kho, gói bảo hành cũ đã BỊ HỦY. Chỉ tiếp nhận sửa chữa theo diện Hết hạn bảo hành (dịch vụ tính phí).");
+                }
+                order.setIntakeWarrantyType(normalizedType);
+            }
+        } else if (order.getIntakeWarrantyType() == null || order.getIntakeWarrantyType().isBlank()) {
+            String suggested = normalizeIntakeWarrantyType(eligibility.get("suggestedIntakeWarrantyType"));
+            order.setIntakeWarrantyType(suggested != null ? suggested : RepairOrder.WARRANTY_TYPE_SERVICE_MACHINE);
+        }
+
+        if (payload.containsKey("warrantyClassificationNote")) {
+            String cNote = payload.get("warrantyClassificationNote") != null
+                    ? payload.get("warrantyClassificationNote").toString().trim()
+                    : "";
+            order.setWarrantyClassificationNote(cNote);
+        }
+        if (payload.containsKey("machineWarrantyExpiry")) {
+            Object mExp = payload.get("machineWarrantyExpiry");
+            if (mExp != null && !mExp.toString().trim().isEmpty()) {
+                try {
+                    order.setMachineWarrantyExpiry(LocalDate.parse(mExp.toString().trim().substring(0, 10)));
+                } catch (Exception ignored) {}
+            } else {
+                order.setMachineWarrantyExpiry(null);
+            }
+        } else if (order.getMachineWarrantyExpiry() == null && eligibility.get("warrantyExpiry") instanceof LocalDate expDate) {
+            order.setMachineWarrantyExpiry(expDate);
+        }
+        if ((order.getSourceOrderCode() == null || order.getSourceOrderCode().isBlank())
+                && eligibility.get("sourceOrderCode") != null) {
+            String autoCode = eligibility.get("sourceOrderCode").toString().trim();
+            if (!autoCode.isEmpty()) {
+                order.setSourceOrderCode(autoCode);
+            }
+        }
+
+        List<Map<String, Object>> rawItemsUpdate = (List<Map<String, Object>>) payload.get("services");
+        if (rawItemsUpdate != null) {
+            List<Map<String, Object>> itemsReq = new java.util.ArrayList<>();
+            for (Map<String, Object> row : rawItemsUpdate) {
+                if (row != null && row.get("serviceName") != null && !row.get("serviceName").toString().trim().isEmpty()) {
+                    itemsReq.add(row);
+                }
+            }
+
             String checkSerial = order.getDeviceSerial();
-            if (checkSerial != null && !checkSerial.trim().isEmpty()) {
-                Map<String, Object> eligibility = checkWarrantyEligibility(checkSerial.trim(), order.getCustomerPhone());
-                if (Boolean.TRUE.equals(eligibility.get("isReturned"))) {
-                    for (Map<String, Object> itemReq : itemsReq) {
-                        BigDecimal price = parseBigDecimal(itemReq.get("price"), BigDecimal.ZERO);
-                        String wPeriod = itemReq.get("warrantyPeriod") != null ? itemReq.get("warrantyPeriod").toString().toLowerCase() : "";
-                        String sName = itemReq.get("serviceName") != null ? itemReq.get("serviceName").toString().toLowerCase() : "";
-                        if (price.compareTo(BigDecimal.ZERO) <= 0
-                                || wPeriod.contains("theo bh")
-                                || wPeriod.contains("bảo hành máy")
-                                || sName.contains("bảo hành")
-                                || sName.contains("rma")) {
-                            throw new IllegalArgumentException("Từ chối tiếp nhận bảo hành: Máy có số Serial " + checkSerial
-                                    + " đã được shop thu lại về kho. Toàn bộ gói bảo hành của khách hàng trước đó đã BỊ HỦY. Cửa hàng chỉ tiếp nhận sửa chữa dịch vụ tính phí (vui lòng nhập giá dịch vụ > 0đ).");
-                        }
+            if (Boolean.TRUE.equals(eligibility.get("isReturned"))) {
+                for (Map<String, Object> itemReq : itemsReq) {
+                    BigDecimal price = parseBigDecimal(itemReq.get("price"), BigDecimal.ZERO);
+                    String wPeriod = itemReq.get("warrantyPeriod") != null ? itemReq.get("warrantyPeriod").toString().toLowerCase() : "";
+                    String sName = itemReq.get("serviceName") != null ? itemReq.get("serviceName").toString().toLowerCase() : "";
+                    if (price.compareTo(BigDecimal.ZERO) <= 0
+                            || wPeriod.contains("theo bh")
+                            || wPeriod.contains("bảo hành máy")
+                            || sName.contains("bảo hành")
+                            || sName.contains("rma")) {
+                        throw new IllegalArgumentException("Từ chối tiếp nhận bảo hành: Máy có số Serial " + checkSerial
+                                + " đã được shop thu lại về kho. Toàn bộ gói bảo hành của khách hàng trước đó đã BỊ HỦY. Cửa hàng chỉ tiếp nhận sửa chữa dịch vụ tính phí (vui lòng nhập giá dịch vụ > 0đ).");
+                    }
+                }
+            } else if (!RepairOrder.WARRANTY_TYPE_IN_WARRANTY.equals(resolveEffectiveIntakeWarrantyType(order))) {
+                for (Map<String, Object> itemReq : itemsReq) {
+                    String wPeriod = itemReq.get("warrantyPeriod") != null ? itemReq.get("warrantyPeriod").toString().toLowerCase() : "";
+                    String sName = itemReq.get("serviceName") != null ? itemReq.get("serviceName").toString().trim() : "Dịch vụ";
+                    if (wPeriod.contains("theo bh") || wPeriod.contains("bảo hành máy")) {
+                        throw new IllegalArgumentException("Dịch vụ \"" + sName + "\": Máy tiếp nhận thuộc diện Hết hạn bảo hành / Máy làm dịch vụ nên không thể áp dụng gói \"Theo BH máy (Còn hạn)\". Vui lòng chọn thời hạn bảo hành riêng cho hạng mục sửa chữa (VD: Không bảo hành, Bao test 7 ngày, 1 Tháng, 6 Tháng...).");
                     }
                 }
             }
@@ -304,9 +510,22 @@ public class RepairOrderService {
                 }
             }
 
+            boolean wasCompleted = "COMPLETED".equals(initialStatus);
+            boolean willBeCompleted = "COMPLETED".equals(targetStatus);
+            if (willBeCompleted) {
+                LocalDateTime explicitCompleted = parseCompletedAt(payload.get("completedAt"), payload.get("completedDate"));
+                if (explicitCompleted != null) {
+                    order.setCompletedAt(explicitCompleted);
+                } else if (!wasCompleted || order.getCompletedAt() == null) {
+                    order.setCompletedAt(LocalDateTime.now());
+                }
+            } else {
+                order.setCompletedAt(null);
+            }
+            LocalDate warrantyBaseDate = willBeCompleted ? order.getCompletedAt().toLocalDate() : null;
+
             order.getItems().clear();
             BigDecimal totalAmount = BigDecimal.ZERO;
-            LocalDate baseDate = order.getCreatedDate().toLocalDate();
 
             for (Map<String, Object> itemReq : itemsReq) {
                 String serviceName = (String) itemReq.get("serviceName");
@@ -320,20 +539,20 @@ public class RepairOrderService {
                 if (itemReq.get("warrantyPeriod") != null) {
                     warrantyPeriod = itemReq.get("warrantyPeriod").toString().trim();
                 }
-
-                LocalDate warrantyExpiry = null;
-                if (itemReq.get("warrantyExpiry") != null && !itemReq.get("warrantyExpiry").toString().trim().isEmpty()) {
-                    try {
-                        warrantyExpiry = LocalDate.parse(itemReq.get("warrantyExpiry").toString().trim());
-                    } catch (Exception ignored) {}
+                if ((warrantyPeriod == null || warrantyPeriod.isEmpty()) && warrantyMonths > 0) {
+                    warrantyPeriod = warrantyMonths + " Tháng";
                 }
 
-                if (warrantyExpiry == null) {
-                    if (warrantyPeriod != null && !warrantyPeriod.isEmpty()) {
-                        warrantyExpiry = calculateExpiryFromPeriod(baseDate, warrantyPeriod);
-                    } else if (warrantyMonths > 0) {
-                        warrantyExpiry = baseDate.plusMonths(warrantyMonths);
-                        warrantyPeriod = warrantyMonths + " Tháng";
+                // Chỉ tính hạn bảo hành khi trạng thái đơn đạt mức 3 (COMPLETED)
+                LocalDate warrantyExpiry = null;
+                if (willBeCompleted) {
+                    if (wasCompleted && itemReq.get("warrantyExpiry") != null && !itemReq.get("warrantyExpiry").toString().trim().isEmpty()) {
+                        try {
+                            warrantyExpiry = LocalDate.parse(itemReq.get("warrantyExpiry").toString().trim());
+                        } catch (Exception ignored) {}
+                    }
+                    if (warrantyExpiry == null) {
+                        warrantyExpiry = calculateItemWarrantyExpiry(warrantyBaseDate, warrantyPeriod, warrantyMonths);
                     }
                 }
 
@@ -434,6 +653,28 @@ public class RepairOrderService {
             }
         }
 
+        if ("COMPLETED".equals(cleanNewStatus)) {
+            LocalDateTime completedTime = LocalDateTime.now();
+            order.setCompletedAt(completedTime);
+            LocalDate warrantyBaseDate = completedTime.toLocalDate();
+            if (order.getItems() != null) {
+                for (RepairOrderItem item : order.getItems()) {
+                    int months = item.getWarrantyMonths() != null ? item.getWarrantyMonths() : 0;
+                    if ((item.getWarrantyPeriod() == null || item.getWarrantyPeriod().trim().isEmpty()) && months > 0) {
+                        item.setWarrantyPeriod(months + " Tháng");
+                    }
+                    item.setWarrantyExpiry(calculateItemWarrantyExpiry(warrantyBaseDate, item.getWarrantyPeriod(), months));
+                }
+            }
+        } else {
+            order.setCompletedAt(null);
+            if (order.getItems() != null) {
+                for (RepairOrderItem item : order.getItems()) {
+                    item.setWarrantyExpiry(null);
+                }
+            }
+        }
+
         order.setStatus(cleanNewStatus);
         RepairOrder saved = repairOrderRepository.save(order);
         syncRepairOrderToSalesOrder(saved);
@@ -517,29 +758,51 @@ public class RepairOrderService {
     }
 
     private void syncRepairOrderToSalesOrder(RepairOrder order) {
-        if (orderDataSyncService == null) return;
-        try {
-            orderDataSyncService.syncRepairOrderToSalesOrder(order, true);
-        } catch (Exception e) {
-            log.warn("Không thể đồng bộ SalesOrder từ RepairOrder {}: {}", order.getOrderCode(), e.getMessage());
+        if (orderDataSyncService != null) {
+            try {
+                orderDataSyncService.syncRepairOrderToSalesOrder(order, true);
+            } catch (Exception e) {
+                log.warn("Không thể đồng bộ SalesOrder từ RepairOrder {}: {}", order.getOrderCode(), e.getMessage());
+            }
+        }
+        if (crmQueryService != null) {
+            crmQueryService.invalidateCache();
         }
     }
 
     public Map<String, Object> checkWarrantyEligibility(String serial, String phone) {
+        return checkWarrantyEligibility(serial, phone, LocalDate.now(), null);
+    }
+
+    public Map<String, Object> checkWarrantyEligibility(String serial, String phone, LocalDate intakeDate, String orderCode) {
         Map<String, Object> res = new java.util.HashMap<>();
-        if (serial == null || serial.trim().isEmpty()) {
+        LocalDate evalDate = intakeDate != null ? intakeDate : LocalDate.now();
+        String cleanSerial = serial != null ? extractPrimarySerial(serial) : "";
+        String cleanOrderCode = orderCode != null ? orderCode.trim() : "";
+
+        res.put("canReceiveRepair", true);
+        res.put("evaluatedDate", evalDate);
+
+        if (cleanSerial.isEmpty() && cleanOrderCode.isEmpty()) {
             res.put("eligible", true);
             res.put("isReturned", false);
+            res.put("suggestedIntakeWarrantyType", RepairOrder.WARRANTY_TYPE_SERVICE_MACHINE);
+            res.put("suggestedClassificationNote", "Máy làm dịch vụ - Tiếp nhận sửa chữa / bảo dưỡng / nâng cấp theo yêu cầu khách");
             return res;
         }
 
-        String cleanSerial = serial.trim();
-        res.put("serial", cleanSerial);
+        if (!cleanSerial.isEmpty()) {
+            res.put("serial", cleanSerial);
+        }
 
         // 1. Kiểm tra xem máy hiện tại có đang trong kho (ActiveInventory) không
-        var activeOpt = activeInventoryRepository.findBySerialKey(cleanSerial);
+        var activeOpt = !cleanSerial.isEmpty()
+                ? activeInventoryRepository.findBySerialKey(cleanSerial)
+                : java.util.Optional.<com.qkshop.tonkho.inventory.ActiveInventory>empty();
         // 2. Lấy chu kỳ bán / đóng gần nhất
-        var lastClosedOpt = closedCycleRepository.findTopBySerialKeyOrderByClosedAtDesc(cleanSerial);
+        var lastClosedOpt = !cleanSerial.isEmpty()
+                ? closedCycleRepository.findTopBySerialKeyOrderByClosedAtDesc(cleanSerial)
+                : java.util.Optional.<com.qkshop.tonkho.inventory.ClosedCycle>empty();
 
         boolean isReturned = false;
         String reason = null;
@@ -568,6 +831,8 @@ public class RepairOrderService {
             res.put("isReturned", true);
             res.put("warrantyCancelled", true);
             res.put("status", "VOIDED");
+            res.put("suggestedIntakeWarrantyType", RepairOrder.WARRANTY_TYPE_OUT_OF_WARRANTY);
+            res.put("suggestedClassificationNote", "Máy đã thu hồi về kho (Hủy bảo hành đơn cũ) - Tiếp nhận sửa chữa dịch vụ tính phí");
             reason = "Máy này (Serial: " + cleanSerial + ") đã được shop thu lại về kho từ khách hàng trước đó. Gói bảo hành cũ đã BỊ HỦY HOÀN TOÀN. Cửa hàng từ chối tiếp nhận bảo hành miễn phí theo đơn cũ. Chỉ tiếp nhận sửa chữa dịch vụ tính phí.";
             res.put("reason", reason);
 
@@ -583,46 +848,221 @@ public class RepairOrderService {
                 res.put("currentCycleId", ai.getCycleId());
                 res.put("isInStock", true);
             }
+            enrichRepairHistoryStats(res, cleanSerial, cleanOrderCode);
             return res;
         }
 
-        // Máy không bị thu lại: Kiểm tra hạn bảo hành của ClosedCycle gần nhất nếu có
+        // 3. Máy không bị thu lại: Kiểm tra hạn bảo hành từ ClosedCycle gần nhất nếu có
         if (lastClosedOpt.isPresent()) {
             var cc = lastClosedOpt.get();
-            res.put("isReturned", false);
-            res.put("customerName", cc.getCustomerName());
-            res.put("customerPhone", cc.getCustomerPhone());
-            res.put("warrantyPeriod", cc.getWarrantyPeriod());
-            res.put("warrantyExpiry", cc.getWarrantyExpiry());
+            String srcCode = (cc.getSourceReference() != null && !cc.getSourceReference().isBlank())
+                    ? cc.getSourceReference().trim()
+                    : cc.getCycleId();
+            String modelText = (cc.getProductFullName() != null && !cc.getProductFullName().isBlank())
+                    ? cc.getProductFullName().trim()
+                    : cc.getSourceModelText();
 
-            LocalDate now = LocalDate.now();
-            if (cc.getWarrantyExpiry() != null) {
-                if (now.isAfter(cc.getWarrantyExpiry())) {
-                    res.put("eligible", false);
-                    res.put("isUnderWarranty", false);
-                    res.put("isExpired", true);
-                    res.put("status", "EXPIRED");
-                    res.put("reason", "Máy đã hết hạn bảo hành vào ngày " + cc.getWarrantyExpiry());
-                } else {
-                    res.put("eligible", true);
-                    res.put("isUnderWarranty", true);
-                    res.put("status", "VALID");
-                    res.put("reason", "Máy còn trong thời hạn bảo hành đến ngày " + cc.getWarrantyExpiry());
-                }
-            } else {
-                res.put("eligible", true);
-                res.put("status", "UNKNOWN");
-                res.put("reason", "Không có ngày hết hạn cố định (Bảo hành theo thỏa thuận hoặc kiểm tra đơn)");
-            }
+            populateEligibilityFromSoldRecord(
+                    res,
+                    evalDate,
+                    cc.getCustomerName(),
+                    cc.getCustomerPhone(),
+                    modelText,
+                    cc.getWarrantyPeriod(),
+                    cc.getWarrantyExpiry(),
+                    srcCode,
+                    cc.getSaleDate());
+            enrichRepairHistoryStats(res, cleanSerial, srcCode);
             return res;
         }
 
-        // Máy ngoài (chưa từng mua tại shop)
+        // 4. Fallback kiểm tra đơn bán máy lịch sử trong SalesOrder (bao gồm dữ liệu kế thừa trên trang Máy hết hạn bảo hành)
+        com.qkshop.tonkho.salesreport.SalesOrder matchedSo = findMatchingMachineSalesOrder(cleanSerial, cleanOrderCode);
+        if (matchedSo != null) {
+            if ("DA_BAN_LAI".equalsIgnoreCase(matchedSo.getCareStatus()) || "VOIDED".equalsIgnoreCase(matchedSo.getCareStatus())) {
+                res.put("eligible", false);
+                res.put("isReturned", true);
+                res.put("warrantyCancelled", true);
+                res.put("status", "VOIDED");
+                res.put("suggestedIntakeWarrantyType", RepairOrder.WARRANTY_TYPE_OUT_OF_WARRANTY);
+                res.put("suggestedClassificationNote", "Máy đã thu hồi về kho (Hủy bảo hành đơn cũ) - Tiếp nhận sửa chữa dịch vụ tính phí");
+                res.put("reason", "Đơn hàng gốc đã được đánh dấu thu lại / vô hiệu bảo hành. Chỉ tiếp nhận sửa chữa dịch vụ tính phí.");
+                enrichRepairHistoryStats(res, cleanSerial, matchedSo.getTransactionId());
+                return res;
+            }
+
+            if ((cleanSerial == null || cleanSerial.isEmpty()) && matchedSo.getSerialKeys() != null && !matchedSo.getSerialKeys().isBlank()) {
+                cleanSerial = extractPrimarySerial(matchedSo.getSerialKeys());
+                res.put("serial", cleanSerial);
+            }
+            String prodName = (matchedSo.getProductName() != null && !matchedSo.getProductName().isBlank())
+                    ? matchedSo.getProductName().trim()
+                    : matchedSo.getModelName();
+            populateEligibilityFromSoldRecord(
+                    res,
+                    evalDate,
+                    matchedSo.getCustomerName(),
+                    matchedSo.getCustomerPhone(),
+                    prodName,
+                    matchedSo.getWarrantyPeriod(),
+                    matchedSo.getWarrantyExpiry(),
+                    matchedSo.getTransactionId(),
+                    matchedSo.getSaleDate());
+            enrichRepairHistoryStats(res, cleanSerial, matchedSo.getTransactionId());
+            return res;
+        }
+
+        // 5. Máy ngoài (chưa từng mua tại shop) -> Phân loại mặc định: Máy làm dịch vụ
         res.put("eligible", true);
         res.put("isReturned", false);
+        res.put("isUnderWarranty", false);
+        res.put("isExpired", false);
         res.put("status", "EXTERNAL_MACHINE");
-        res.put("reason", "Máy nhận sửa chữa ngoài (chưa có thông tin xuất bán trong hệ thống)");
+        res.put("suggestedIntakeWarrantyType", RepairOrder.WARRANTY_TYPE_SERVICE_MACHINE);
+        res.put("suggestedClassificationNote", "Máy làm dịch vụ - Tiếp nhận sửa chữa / bảo dưỡng / nâng cấp theo yêu cầu khách");
+        res.put("reason", "Máy nhận làm dịch vụ ngoài (chưa có thông tin xuất bán trong hệ thống)");
+        enrichRepairHistoryStats(res, cleanSerial, cleanOrderCode);
         return res;
+    }
+
+    private void populateEligibilityFromSoldRecord(
+            Map<String, Object> res,
+            LocalDate evalDate,
+            String customerName,
+            String customerPhone,
+            String deviceModel,
+            String warrantyPeriod,
+            LocalDate warrantyExpiry,
+            String sourceOrderCode,
+            LocalDateTime saleDate) {
+        res.put("isReturned", false);
+        res.put("customerName", customerName);
+        res.put("customerPhone", customerPhone);
+        res.put("deviceModel", deviceModel);
+        res.put("warrantyPeriod", warrantyPeriod);
+        res.put("warrantyExpiry", warrantyExpiry);
+        res.put("sourceOrderCode", sourceOrderCode);
+        res.put("saleDate", saleDate);
+
+        if (warrantyExpiry != null) {
+            if (evalDate.isAfter(warrantyExpiry)) {
+                long daysExpired = java.time.temporal.ChronoUnit.DAYS.between(warrantyExpiry, evalDate);
+                res.put("eligible", false);
+                res.put("isUnderWarranty", false);
+                res.put("isExpired", true);
+                res.put("daysExpired", daysExpired);
+                res.put("status", "EXPIRED");
+                res.put("suggestedIntakeWarrantyType", RepairOrder.WARRANTY_TYPE_OUT_OF_WARRANTY);
+                res.put("suggestedClassificationNote",
+                        "Hết hạn bảo hành gốc từ ngày " + warrantyExpiry.format(VN_DATE_FMT)
+                                + " (quá hạn " + daysExpired + " ngày tính đến lúc tiếp nhận) - Tiếp nhận sửa chữa / bảo dưỡng ngoài hạn BH");
+                res.put("reason", "Máy đã hết hạn bảo hành vào ngày " + warrantyExpiry.format(VN_DATE_FMT)
+                        + " (quá hạn " + daysExpired + " ngày). Vẫn tiếp nhận sửa chữa và ghi nhận lịch sử theo phân loại Hết hạn bảo hành.");
+            } else {
+                long daysRemaining = java.time.temporal.ChronoUnit.DAYS.between(evalDate, warrantyExpiry);
+                res.put("eligible", true);
+                res.put("isUnderWarranty", true);
+                res.put("isExpired", false);
+                res.put("daysRemaining", daysRemaining);
+                res.put("status", "VALID");
+                res.put("suggestedIntakeWarrantyType", RepairOrder.WARRANTY_TYPE_IN_WARRANTY);
+                res.put("suggestedClassificationNote",
+                        "Còn hạn bảo hành gốc đến ngày " + warrantyExpiry.format(VN_DATE_FMT)
+                                + " (còn " + daysRemaining + " ngày tính từ lúc tiếp nhận)");
+                res.put("reason", "Máy còn trong thời hạn bảo hành đến ngày " + warrantyExpiry.format(VN_DATE_FMT)
+                        + " (còn " + daysRemaining + " ngày).");
+            }
+        } else {
+            res.put("eligible", true);
+            res.put("isUnderWarranty", true);
+            res.put("isExpired", false);
+            res.put("status", "UNKNOWN");
+            res.put("suggestedIntakeWarrantyType", RepairOrder.WARRANTY_TYPE_IN_WARRANTY);
+            res.put("suggestedClassificationNote", "Máy mua tại shop (Bảo hành theo thỏa thuận) - Tiếp nhận kiểm tra / sửa chữa");
+            res.put("reason", "Không có ngày hết hạn cố định (Bảo hành theo thỏa thuận hoặc kiểm tra đơn)");
+        }
+    }
+
+    private com.qkshop.tonkho.salesreport.SalesOrder findMatchingMachineSalesOrder(String cleanSerial, String cleanOrderCode) {
+        if (salesOrderRepository == null) return null;
+        if (cleanOrderCode != null && !cleanOrderCode.isEmpty()) {
+            var byTxn = salesOrderRepository.findByTransactionId(cleanOrderCode);
+            if (byTxn.isPresent() && isValidMachineOrder(byTxn.get())) {
+                return byTxn.get();
+            }
+            var byCycle = salesOrderRepository.findByMatchedCycleId(cleanOrderCode);
+            if (byCycle.isPresent() && isValidMachineOrder(byCycle.get())) {
+                return byCycle.get();
+            }
+        }
+        if (cleanSerial != null && !cleanSerial.isEmpty()) {
+            return salesOrderRepository.findBySerialKeysContaining(cleanSerial).stream()
+                    .filter(this::isValidMachineOrder)
+                    .filter(so -> containsExactSerial(so.getSerialKeys(), cleanSerial))
+                    .max(java.util.Comparator.comparing(
+                            so -> so.getSaleDate() != null ? so.getSaleDate() : LocalDateTime.MIN))
+                    .orElse(null);
+        }
+        return null;
+    }
+
+    private boolean isValidMachineOrder(com.qkshop.tonkho.salesreport.SalesOrder so) {
+        if (so == null) return false;
+        boolean isMachine = so.getOrderCategory() == null || "MACHINE".equalsIgnoreCase(so.getOrderCategory());
+        if (!isMachine) return false;
+        if (so.getTransactionId() != null && so.getTransactionId().startsWith("PK-KEM-")) return false;
+        if (so.getOrderStatus() != null) {
+            String s = so.getOrderStatus().toLowerCase(java.util.Locale.ROOT);
+            if (s.contains("hủy") || s.contains("huỷ") || s.contains("trả") || s.contains("cancel")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean containsExactSerial(String serialKeys, String targetSerial) {
+        if (serialKeys == null || targetSerial == null) return false;
+        for (String token : serialKeys.split("[,;|]")) {
+            if (token.trim().equalsIgnoreCase(targetSerial.trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String extractPrimarySerial(String rawSerial) {
+        if (rawSerial == null) return "";
+        for (String token : rawSerial.split("[,;|]")) {
+            String t = token.trim();
+            if (!t.isEmpty()) return t;
+        }
+        return rawSerial.trim();
+    }
+
+    private void enrichRepairHistoryStats(Map<String, Object> res, String cleanSerial, String sourceOrderCode) {
+        List<RepairOrder> history = getOrdersBySerialOrSourceOrder(cleanSerial, sourceOrderCode);
+        List<RepairOrder> activeHistory = history.stream()
+                .filter(r -> r.getStatus() == null || !"CANCELLED".equalsIgnoreCase(r.getStatus()))
+                .toList();
+        long inWarrantyCount = activeHistory.stream()
+                .filter(r -> RepairOrder.WARRANTY_TYPE_IN_WARRANTY.equals(resolveEffectiveIntakeWarrantyType(r)))
+                .count();
+        long outOfWarrantyCount = activeHistory.stream()
+                .filter(r -> RepairOrder.WARRANTY_TYPE_OUT_OF_WARRANTY.equals(resolveEffectiveIntakeWarrantyType(r)))
+                .count();
+        long serviceMachineCount = activeHistory.size() - inWarrantyCount - outOfWarrantyCount;
+
+        res.put("repairCount", activeHistory.size());
+        res.put("inWarrantyRepairCount", inWarrantyCount);
+        res.put("outOfWarrantyRepairCount", outOfWarrantyCount);
+        res.put("serviceMachineRepairCount", serviceMachineCount);
+        if (!activeHistory.isEmpty()) {
+            RepairOrder latest = activeHistory.get(0);
+            res.put("lastRepairOrderCode", latest.getOrderCode());
+            res.put("lastRepairDate", latest.getCreatedDate());
+            res.put("lastRepairStatus", latest.getStatus());
+            res.put("lastIntakeWarrantyType", resolveEffectiveIntakeWarrantyType(latest));
+        }
     }
 
     public static LocalDate calculateExpiryFromPeriod(LocalDate baseDate, String period) {
@@ -630,9 +1070,74 @@ public class RepairOrderService {
         return com.qkshop.tonkho.salesreport.SourceNormalizer.calculateWarrantyExpiry(baseDate, period);
     }
 
+    public static LocalDate calculateItemWarrantyExpiry(LocalDate baseDate, String warrantyPeriod, int warrantyMonths) {
+        if (baseDate == null) return null;
+        if (warrantyPeriod != null && !warrantyPeriod.trim().isEmpty()) {
+            String clean = warrantyPeriod.trim().toLowerCase(java.util.Locale.ROOT);
+            if (clean.contains("không") || clean.contains("khong")
+                    || clean.contains("từ chối") || clean.contains("tu choi")
+                    || clean.contains("theo bh") || clean.equals("0") || clean.equals("none")) {
+                return null;
+            }
+            LocalDate calculated = calculateExpiryFromPeriod(baseDate, warrantyPeriod.trim());
+            if (calculated != null) {
+                return calculated;
+            }
+        }
+        if (warrantyMonths > 0) {
+            return baseDate.plusMonths(warrantyMonths);
+        }
+        return null;
+    }
+
+    private LocalDateTime parseCompletedAt(Object completedAtObj, Object completedDateObj) {
+        Object raw = completedAtObj != null ? completedAtObj : completedDateObj;
+        if (raw == null || raw.toString().trim().isEmpty()) return null;
+        String s = raw.toString().trim();
+        try {
+            if (s.length() == 10) {
+                return LocalDate.parse(s).atTime(java.time.LocalTime.now());
+            }
+            return LocalDateTime.parse(s);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
     public List<RepairOrder> getOrdersBySerial(String serial) {
-        if (serial == null || serial.trim().isEmpty()) return java.util.Collections.emptyList();
-        return repairOrderRepository.findByDeviceSerialIgnoreCaseOrderByCreatedDateDesc(serial.trim());
+        return getOrdersBySerialOrSourceOrder(serial, null);
+    }
+
+    public List<RepairOrder> getOrdersBySerialOrSourceOrder(String serial, String sourceOrderCode) {
+        java.util.Set<String> upperSerials = new java.util.LinkedHashSet<>();
+        if (serial != null && !serial.trim().isEmpty()) {
+            for (String token : serial.split("[,;|]")) {
+                String clean = token.trim().toUpperCase(java.util.Locale.ROOT);
+                if (!clean.isEmpty()) {
+                    upperSerials.add(clean);
+                }
+            }
+        }
+        java.util.Set<String> upperOrderCodes = new java.util.LinkedHashSet<>();
+        if (sourceOrderCode != null && !sourceOrderCode.trim().isEmpty()) {
+            String code = sourceOrderCode.trim().toUpperCase(java.util.Locale.ROOT);
+            upperOrderCodes.add(code);
+            if (code.startsWith("CYC-")) {
+                upperOrderCodes.add(code.substring(4));
+            } else {
+                upperOrderCodes.add("CYC-" + code);
+            }
+        }
+
+        if (upperSerials.isEmpty() && upperOrderCodes.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+
+        return repairOrderRepository.findRepairHistoryBatch(
+                !upperSerials.isEmpty(),
+                upperSerials.isEmpty() ? List.of("__NONE__") : upperSerials,
+                !upperOrderCodes.isEmpty(),
+                upperOrderCodes.isEmpty() ? List.of("__NONE__") : upperOrderCodes);
     }
 
     public List<RepairOrderItem> searchServiceItems(String keyword) {

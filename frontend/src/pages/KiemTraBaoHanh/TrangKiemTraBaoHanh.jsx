@@ -11,7 +11,7 @@ import ModalXacNhanGiaoHang from './ModalXacNhanGiaoHang';
 import ModalChiTietSuaChua from './ModalChiTietSuaChua';
 import ModalChiTietPhuKien from './ModalChiTietPhuKien';
 import ModalHoanTraMay from './ModalHoanTraMay';
-import { getCleanWarrantyType, formatCurrency, formatDate, getTodayDateString, getItemExpiryStatus, parseCurrency } from '../../utils/dinh_dang';
+import { getCleanWarrantyType, formatCurrency, formatDate, getTodayDateString, getItemExpiryStatus, parseCurrency, getIntakeWarrantyMeta } from '../../utils/dinh_dang';
 
 export default function TrangKiemTraBaoHanh() {
   const { showToast, confirm } = useToast();
@@ -746,7 +746,11 @@ export default function TrangKiemTraBaoHanh() {
                               end.setHours(23, 59, 59, 999);
                               return end >= now;
                             });
-                            const hasAnyWarranty = ord.items?.some(it => it.warrantyMonths > 0 || it.warrantyExpiry);
+                            const hasAnyWarranty = ord.items?.some(it =>
+                              it.warrantyMonths > 0 || it.warrantyExpiry || (it.warrantyPeriod && !String(it.warrantyPeriod).toLowerCase().includes('không') && !String(it.warrantyPeriod).toLowerCase().includes('từ chối'))
+                            );
+                            const isOrderCompleted = (ord.status || '').toUpperCase() === 'COMPLETED';
+                            const isOrderCancelled = (ord.status || '').toUpperCase() === 'CANCELLED';
 
                             return (
                               <tr
@@ -864,7 +868,11 @@ export default function TrangKiemTraBaoHanh() {
                               end.setHours(23, 59, 59, 999);
                               return end >= now;
                             });
-                            const hasAnyWarranty = ord.items?.some(it => it.warrantyMonths > 0 || it.warrantyExpiry);
+                            const hasAnyWarranty = ord.items?.some(it =>
+                              it.warrantyMonths > 0 || it.warrantyExpiry || (it.warrantyPeriod && !String(it.warrantyPeriod).toLowerCase().includes('không') && !String(it.warrantyPeriod).toLowerCase().includes('từ chối'))
+                            );
+                            const isOrderCompleted = (ord.status || '').toUpperCase() === 'COMPLETED';
+                            const isOrderCancelled = (ord.status || '').toUpperCase() === 'CANCELLED';
 
                             return (
                               <tr
@@ -884,6 +892,16 @@ export default function TrangKiemTraBaoHanh() {
                                   <div className="small text-secondary">
                                     {ord.customerName} {ord.customerPhone && `• ${ord.customerPhone}`}
                                   </div>
+                                  {(() => {
+                                    const rMeta = getIntakeWarrantyMeta(ord.intakeWarrantyType, ord.items, ord.machineWarrantyExpiry, ord.createdDate);
+                                    return (
+                                      <div className="mt-1 d-flex flex-wrap align-items-center gap-1">
+                                        <span className={`badge rounded-pill px-2 py-0.5 ${rMeta.badgeClass}`} style={{ fontSize: '0.68rem' }}>
+                                          {rMeta.label}
+                                        </span>
+                                      </div>
+                                    );
+                                  })()}
                                 </td>
                                 <td className="py-3">
                                   <div className="d-flex flex-wrap gap-1">
@@ -903,7 +921,7 @@ export default function TrangKiemTraBaoHanh() {
                                         </span>
                                       ))
                                     ) : (
-                                      <span className="text-muted small">Không có dịch vụ</span>
+                                      <span className="text-muted small fst-italic">Chưa nhập dịch vụ</span>
                                     )}
                                   </div>
                                 </td>
@@ -913,7 +931,15 @@ export default function TrangKiemTraBaoHanh() {
                                   </span>
                                 </td>
                                 <td className="py-3 text-center">
-                                  {hasValidWarranty ? (
+                                  {isOrderCancelled ? (
+                                    <span className="badge bg-secondary-subtle text-secondary rounded-pill px-2 py-1">
+                                      Đã hủy phiếu
+                                    </span>
+                                  ) : !isOrderCompleted ? (
+                                    <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-2 py-1">
+                                      Chờ hoàn tất (TT 3)
+                                    </span>
+                                  ) : hasValidWarranty ? (
                                     <span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-2 py-1">
                                       <ShieldCheck size={12} className="me-1 mb-1 d-inline" /> Còn hạn BH
                                     </span>
