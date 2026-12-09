@@ -101,4 +101,68 @@ public class PartController {
         List<PartHistory> list = partService.getHistories(sku);
         return ResponseEntity.ok(ApiResponse.okWithMessage("Lấy lịch sử biến động linh kiện thành công", list));
     }
+
+    @PostMapping("/sell-standalone")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('SALE_PART')")
+    public ResponseEntity<ApiResponse<PartOrder>> sellStandalone(
+            @RequestBody Map<String, Object> payload,
+            Authentication authentication) {
+        String username = authentication != null ? authentication.getName() : "SYSTEM";
+        PartOrder order = partService.createPartOrder(payload, username);
+        return ResponseEntity.ok(ApiResponse.okWithMessage("Xuất bán linh kiện thành công", order));
+    }
+
+    @GetMapping("/orders")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('SALE_PART') or hasAuthority('PART_HISTORY') or hasAuthority('WARRANTY_CHECK')")
+    public ResponseEntity<ApiResponse<List<PartOrder>>> getPartOrders(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status) {
+        List<PartOrder> orders = partService.getPartOrders(keyword, status);
+        return ResponseEntity.ok(ApiResponse.okWithMessage("Lấy danh sách đơn bán linh kiện thành công", orders));
+    }
+
+    @GetMapping("/order/{id}")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('SALE_PART') or hasAuthority('PART_HISTORY') or hasAuthority('WARRANTY_CHECK')")
+    public ResponseEntity<ApiResponse<PartOrder>> getPartOrderById(@PathVariable Long id) {
+        PartOrder order = partService.getPartOrderById(id);
+        return ResponseEntity.ok(ApiResponse.okWithMessage("Chi tiết đơn bán linh kiện", order));
+    }
+
+    @PutMapping("/order/{id}")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('ORDER_EDIT')")
+    public ResponseEntity<ApiResponse<PartOrder>> updatePartOrder(
+            @PathVariable Long id,
+            @RequestBody Map<String, Object> payload,
+            Authentication authentication) {
+        String username = authentication != null ? authentication.getName() : "SYSTEM";
+        PartOrder updated = partService.updatePartOrder(id, payload, username);
+        return ResponseEntity.ok(ApiResponse.okWithMessage("Cập nhật đơn bán linh kiện thành công", updated));
+    }
+
+    @PostMapping("/order/{id}/return")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('ORDER_RETURN')")
+    public ResponseEntity<ApiResponse<PartOrder>> returnPartOrder(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, Object> payload,
+            Authentication authentication) {
+        String username = authentication != null ? authentication.getName() : "SYSTEM";
+        String reason = payload != null && payload.get("reason") != null ? payload.get("reason").toString() : null;
+        PartOrder returned = partService.returnPartOrder(id, reason, username);
+        return ResponseEntity.ok(ApiResponse.okWithMessage("Hoàn trả đơn linh kiện và cộng lại tồn kho thành công", returned));
+    }
+
+    @PostMapping("/order/{id}/confirm-delivery")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('SHIP_MANAGE') or hasAuthority('SALE_PART')")
+    public ResponseEntity<ApiResponse<PartOrder>> confirmPartOrderDelivery(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, Object> payload,
+            Authentication authentication) {
+        String username = authentication != null ? authentication.getName() : "SYSTEM";
+        java.time.LocalDate deliveryDate = null;
+        if (payload != null && payload.get("deliveryDate") != null && !payload.get("deliveryDate").toString().isBlank()) {
+            deliveryDate = java.time.LocalDate.parse(payload.get("deliveryDate").toString().trim().substring(0, 10));
+        }
+        PartOrder confirmed = partService.confirmPartOrderDelivery(id, deliveryDate, username);
+        return ResponseEntity.ok(ApiResponse.okWithMessage("Đã xác nhận giao hàng và kích hoạt bảo hành linh kiện", confirmed));
+    }
 }

@@ -31,7 +31,7 @@
 
       <!-- Logo -->
       <image scaleImage="RetainShape" hAlign="Center" vAlign="Middle">
-        <reportElement x="5" y="4" width="186" height="24"/>
+        <reportElement x="5" y="6" width="186" height="20"/>
         <imageExpression><![CDATA[$P{LOGO_PATH}]]></imageExpression>
       </image>
 
@@ -40,7 +40,7 @@
         <reportElement x="1" y="32" width="194" height="38" backcolor="#000000" mode="Opaque"/>
         <graphicElement><pen lineWidth="0.0"/></graphicElement>
       </rectangle>
-      <textField isBlankWhenNull="true">
+      <textField textAdjust="ScaleFont" isBlankWhenNull="true">
         <reportElement x="2" y="32" width="192" height="38" forecolor="#FFFFFF" backcolor="#000000" mode="Opaque"/>
         <box topPadding="5" bottomPadding="5" leftPadding="3" rightPadding="3"/>
         <textElement textAlignment="Center" verticalAlignment="Middle">
@@ -50,7 +50,7 @@
       </textField>
 
       <!-- Gia -->
-      <textField isBlankWhenNull="true">
+      <textField textAdjust="ScaleFont" isBlankWhenNull="true">
         <reportElement x="0" y="70" width="196" height="20"/>
         <textElement textAlignment="Center" verticalAlignment="Middle">
           <font fontName="DejaVu Sans" size="14" isBold="true"/>
@@ -70,7 +70,7 @@
         <textElement><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement>
         <text><![CDATA[CPU:]]></text>
       </staticText>
-      <textField isBlankWhenNull="true">
+      <textField textAdjust="ScaleFont" isBlankWhenNull="true">
         <reportElement x="39" y="94" width="153" height="14"/>
         <textElement><font fontName="DejaVu Sans" size="10"/></textElement>
         <textFieldExpression><![CDATA[$F{cpuCode} != null ? $F{cpuCode} : ""]]></textFieldExpression>
@@ -82,7 +82,7 @@
         <textElement><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement>
         <text><![CDATA[RAM:]]></text>
       </staticText>
-      <textField isBlankWhenNull="true">
+      <textField textAdjust="ScaleFont" isBlankWhenNull="true">
         <reportElement x="39" y="108" width="153" height="14"/>
         <textElement><font fontName="DejaVu Sans" size="10"/></textElement>
         <textFieldExpression><![CDATA[$F{ramCode} != null ? $F{ramCode} : ""]]></textFieldExpression>
@@ -94,7 +94,7 @@
         <textElement><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement>
         <text><![CDATA[SSD:]]></text>
       </staticText>
-      <textField isBlankWhenNull="true">
+      <textField textAdjust="ScaleFont" isBlankWhenNull="true">
         <reportElement x="39" y="122" width="153" height="14"/>
         <textElement><font fontName="DejaVu Sans" size="10"/></textElement>
         <textFieldExpression><![CDATA[$F{ssdCode} != null ? $F{ssdCode} : ""]]></textFieldExpression>
@@ -106,7 +106,7 @@
         <textElement><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement>
         <text><![CDATA[Màn hình:]]></text>
       </staticText>
-      <textField isBlankWhenNull="true">
+      <textField textAdjust="ScaleFont" isBlankWhenNull="true">
         <reportElement x="69" y="136" width="123" height="14"/>
         <textElement><font fontName="DejaVu Sans" size="10"/></textElement>
         <textFieldExpression><![CDATA[$F{screenSpec} != null ? $F{screenSpec} : ""]]></textFieldExpression>
@@ -118,7 +118,7 @@
         <textElement><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement>
         <text><![CDATA[VGA:]]></text>
       </staticText>
-      <textField isBlankWhenNull="true">
+      <textField textAdjust="ScaleFont" isBlankWhenNull="true">
         <reportElement x="39" y="150" width="153" height="14"/>
         <textElement><font fontName="DejaVu Sans" size="10"/></textElement>
         <textFieldExpression><![CDATA[($F{gpuCode} != null && !$F{gpuCode}.equals("ONBOARD")) ? $F{gpuCode} : ""]]></textFieldExpression>
@@ -130,7 +130,7 @@
         <textElement><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement>
         <text><![CDATA[Trọng lượng:]]></text>
       </staticText>
-      <textField isBlankWhenNull="true">
+      <textField textAdjust="ScaleFont" isBlankWhenNull="true">
         <reportElement x="83" y="164" width="109" height="14"/>
         <textElement><font fontName="DejaVu Sans" size="10"/></textElement>
         <textFieldExpression><![CDATA[($F{weightKg} != null && !$F{weightKg}.isEmpty()) ? $F{weightKg} + " Kg" : ""]]></textFieldExpression>
@@ -141,7 +141,7 @@
         <reportElement x="1" y="180" width="194" height="22" backcolor="#333333" mode="Opaque"/>
         <graphicElement><pen lineWidth="0.0"/></graphicElement>
       </rectangle>
-      <textField isBlankWhenNull="true">
+      <textField textAdjust="ScaleFont" isBlankWhenNull="true">
         <reportElement x="2" y="180" width="192" height="22" forecolor="#FFFFFF" backcolor="#333333" mode="Opaque"/>
         <textElement textAlignment="Center" verticalAlignment="Middle">
           <font fontName="DejaVu Sans" size="10" isBold="true"/>

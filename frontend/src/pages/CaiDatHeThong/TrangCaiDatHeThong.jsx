@@ -17,10 +17,12 @@ export default function TrangCaiDatHeThong() {
   const { user: currentUser, hasPermission, refreshUser, isSuperAdmin, isAdmin } = useAuth();
 
   const canManageSystem = isSuperAdmin || hasPermission('SYSTEM_MANAGE');
-  const canManageUsers = isSuperAdmin || hasPermission('USER_MANAGE') || Boolean(currentUser);
+  const canManageUsers = isSuperAdmin || isAdmin || hasPermission('USER_MANAGE');
 
   const [activeTab, setActiveTab] = useState(() => {
-    return canManageSystem ? 'general' : 'users';
+    if (canManageSystem) return 'general';
+    if (canManageUsers) return 'users';
+    return 'personal';
   });
   const [users, setUsers] = useState([]);
   const [availablePermissions, setAvailablePermissions] = useState([]);
@@ -71,15 +73,15 @@ export default function TrangCaiDatHeThong() {
   }, [activeTab, pageSize, searchTerm, roleFilter]);
 
   useEffect(() => {
-    if (activeTab === 'users') {
+    if (activeTab === 'users' && canManageUsers) {
       loadUsers();
       if (availablePermissions.length === 0) {
         loadPermissions();
       }
-    } else if (activeTab === 'general' || activeTab === 'datasale') {
+    } else if ((activeTab === 'general' || activeTab === 'datasale') && canManageSystem) {
       systemApi.getConfig().then(res => setConfig(res.data || {})).catch(console.error);
     }
-  }, [activeTab, loadUsers, loadPermissions, availablePermissions.length]);
+  }, [activeTab, canManageUsers, canManageSystem, loadUsers, loadPermissions, availablePermissions.length]);
 
   const handleConfigChange = (key, value) => {
     setConfig(prev => ({ ...prev, [key]: value }));
@@ -299,8 +301,42 @@ export default function TrangCaiDatHeThong() {
         </div>
       )}
 
+      {/* ================= TAB CÁ NHÂN (KHI KHÔNG CÓ QUYỀN QUẢN TRỊ) ================= */}
+      {activeTab === 'personal' && (
+        <div className="card shadow-sm border-0 rounded-4 p-4" style={{ maxWidth: '560px' }}>
+          <div className="d-flex align-items-center gap-3 mb-3">
+            <div className="p-3 bg-primary bg-opacity-10 text-primary rounded-circle">
+              <User size={24} />
+            </div>
+            <div>
+              <h5 className="fw-bold text-dark m-0">{currentUser?.fullName || currentUser?.username}</h5>
+              <div className="small text-secondary">@{currentUser?.username} · Vai trò: {currentUser?.role}</div>
+            </div>
+          </div>
+          <p className="small text-muted mb-3">
+            Bạn có thể cập nhật thông tin cá nhân hoặc đổi mật khẩu đăng nhập của mình tại đây.
+          </p>
+          <div className="d-flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm px-3"
+              onClick={() => { setPersonalModalTab('profile'); setPersonalModalOpen(true); }}
+            >
+              <User size={15} className="me-1" /> Thông tin cá nhân
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline-secondary btn-sm px-3"
+              onClick={() => { setPersonalModalTab('password'); setPersonalModalOpen(true); }}
+            >
+              <KeyRound size={15} className="me-1" /> Đổi mật khẩu
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ================= TAB 2: NGƯỜI DÙNG & PHÂN QUYỀN ================= */}
-      {activeTab === 'users' && (
+      {activeTab === 'users' && canManageUsers && (
         <div>
           {/* Banner thông báo dành cho tài khoản Admin thường */}
           {!isSuperAdmin && isAdmin && (

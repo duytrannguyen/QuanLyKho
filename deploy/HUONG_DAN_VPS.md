@@ -170,16 +170,23 @@ docker compose logs -f --tail=100 backend
 docker compose restart
 ```
 
-### 2. Cập nhật phiên bản mới (Chỉ cập nhật Frontend & Backend, giữ nguyên 100% CSDL)
-Khi có tính năng mới hoặc sửa lỗi mà không thay đổi CSDL:
-1. Tại máy tính: Đóng gói lại gói cập nhật `qkshop-vps-deploy.zip` (chỉ chứa `backend/`, `frontend/`, `HUONG_DAN_VPS.md`).
-2. Upload file zip đè lên VPS.
-3. Chạy lệnh cập nhật **chỉ riêng 2 container `backend` và `frontend`** (không đụng tới `db` hay `.env`):
+### 2. Cập nhật phiên bản mới (Bảo toàn 100% dữ liệu CSDL hiện có)
+Khi có tính năng mới hoặc sửa lỗi (kể cả khi có thêm bảng/cột mới như `part_orders`, `part_order_items`):
+1. Tại máy tính: Upload file `qkshop-vps-deploy.zip` mới đè lên server (gói chỉ chứa `backend/`, `frontend/`, `certs/`, `scripts/`, `docker-compose.yml`, `HUONG_DAN_VPS.md` — **không chứa** `database/`, `.sql` hay `.env`).
+2. *(Khuyên dùng)* Sao lưu nhanh CSDL hiện tại trước khi cập nhật:
+   ```bash
+   cd /opt/qkshop
+   mkdir -p backups
+   PASS=$(docker exec qkshop_db env | grep '^MYSQL_ROOT_PASSWORD=' | cut -d '=' -f2)
+   docker exec qkshop_db mysqldump -uroot -p"$PASS" --single-transaction --routines --triggers qkshop_tonkho | gzip > backups/pre_update_$(date +%Y%m%d_%H%M%S).sql.gz
+   ```
+3. Giải nén và chỉ cập nhật các container ứng dụng + backup (**không đụng tới container `db` và volume `mysql_data`**):
    ```bash
    cd /opt/qkshop
    sudo unzip -o qkshop-vps-deploy.zip -d /opt/qkshop
-   docker compose up -d --build --no-deps backend frontend
+   docker compose up -d --build --no-deps backend frontend db_backup
    ```
+   > Backend chạy với `--spring.jpa.hibernate.ddl-auto=update` và tắt toàn bộ seed/init dữ liệu (`sql.init.mode=never`, `app.startup-seed.enabled=false`, `admin.auto-create=false`, `crm.startup-sync.enabled=false`), nên sẽ **tự động tạo bảng/bổ sung cột còn thiếu mà không xóa hay ghi đè bất kỳ dữ liệu nào đang có**.
 
 ### 3. Tối ưu dung lượng ổ cứng (Đặc biệt quan trọng với gói 20 GB SSD)
 ```bash

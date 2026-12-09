@@ -166,4 +166,20 @@ public final class SourceNormalizer {
         }
         return null;
     }
+
+    /**
+     * Kiểm tra gói bảo hành có phải bảo hành ngoài cố định theo hạn máy hay không
+     * (Bảo hành hãng, Bảo hành FPT, Bảo hành TGDD, Bảo hành DMX).
+     */
+    public static boolean isExternalWarranty(String warrantyPeriod) {
+        if (warrantyPeriod == null || warrantyPeriod.isBlank()) {
+            return false;
+        }
+        String lower = warrantyPeriod.trim().toLowerCase(Locale.ROOT);
+        return lower.contains("hãng")
+                || lower.contains("hang")
+                || lower.contains("fpt")
+                || lower.contains("tgdd")
+                || lower.contains("dmx");
+    }
 }

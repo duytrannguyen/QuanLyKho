@@ -89,8 +89,12 @@ services:
     container_name: qkshop_frontend
     restart: always
     ports:
-      # Lắng nghe trên IP tĩnh server: BIND_IP:HTTP_PORT
+      # Lắng nghe trên IP tĩnh server: BIND_IP:HTTP_PORT / HTTPS_PORT
       - "${BIND_IP:-0.0.0.0}:${HTTP_PORT:-80}:80"
+      - "${BIND_IP:-0.0.0.0}:${HTTPS_PORT:-443}:443"
+    volumes:
+      # Mount chứng chỉ SSL mkcert vào Nginx (/etc/nginx/certs)
+      - ./certs:/etc/nginx/certs:ro
     depends_on:
       - backend
     mem_limit: 80m
@@ -100,6 +104,50 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  # ==========================================
+  # 4. AUTO BACKUP: Tự động sao lưu MySQL
+  #    - Tự backup ngay khi khởi động Docker Desktop
+  #    - Tự backup định kỳ mỗi ngày 1 lần vào buổi sáng (mặc định 09:00)
+  # ==========================================
+  db_backup:
+    image: mysql:8.0
+    container_name: qkshop_backup
+    restart: always
+    env_file:
+      - .env
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_USERNAME: ${DB_USERNAME:-root}
+      DB_PASSWORD: ${DB_PASSWORD:-dongduy122}
+      DB_NAME: ${DB_NAME:-qkshop_tonkho}
+      BACKUP_DIR: /backups
+      BACKUP_HOUR: ${BACKUP_HOUR:-9}
+      BACKUP_MINUTE: ${BACKUP_MINUTE:-0}
+      KEEP_DAYS: ${KEEP_DAYS:-30}
+      BACKUP_ON_START: ${BACKUP_ON_START:-true}
+      ONCE_PER_DAY: ${ONCE_PER_DAY:-true}
+    volumes:
+      - ./backups:/backups
+      - ./scripts/auto_backup.sh:/usr/local/bin/auto_backup.sh:ro
+    entrypoint:
+      [
+        "/bin/bash",
+        "-c",
+        "tr -d '\\r' < /usr/local/bin/auto_backup.sh > /tmp/auto_backup.sh && chmod +x /tmp/auto_backup.sh && exec /tmp/auto_backup.sh",
+      ]
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 96m
+    mem_reservation: 16m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "5m"
+        max-file: "2"
 
 volumes:
   mysql_data:

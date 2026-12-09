@@ -27,4 +27,9 @@ public interface InvoiceCodeService {
      * Sinh mã hóa đơn dịch vụ sửa chữa: SC + STT 4 số + ddMM 4 số (Ví dụ: SC00010111)
      */
     String generateRepairInvoiceCode(LocalDateTime createdDate);
+
+    /**
+     * Sinh mã hóa đơn bán linh kiện: LK + STT 4 số + ddMM 4 số (Ví dụ: LK00010111)
+     */
+    String generatePartInvoiceCode(LocalDateTime saleDate);
 }

@@ -12,6 +12,7 @@ import ModalSuaDonMay from '../KiemTraBaoHanh/ModalSuaDonMay';
 import ModalXacNhanGiaoHang from '../KiemTraBaoHanh/ModalXacNhanGiaoHang';
 import ModalHoanTraMay from '../KiemTraBaoHanh/ModalHoanTraMay';
 import PhanTrang from '../../components/common/PhanTrang';
+import BoLocNgayVaSapXep, { filterAndSortByDate } from '../../components/common/BoLocNgayVaSapXep';
 import { formatCurrency, formatDate, getCleanWarrantyType, getTodayDateString, parseCurrency } from '../../utils/dinh_dang';
 
 export default function TrangDonShip() {
@@ -30,6 +31,9 @@ export default function TrangDonShip() {
   const [isLoading, setIsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [sortOrder, setSortOrder] = useState('DESC');
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -88,13 +92,21 @@ export default function TrangDonShip() {
     setCurrentPage(1); // Reset về trang 1 khi đổi tab hoặc tìm kiếm
   }, [fetchOrders]);
 
-  // Xử lý phân trang dữ liệu ở phía client
+  // Lọc theo ngày, sắp xếp & phân trang dữ liệu ở phía client
+  const filteredOrders = useMemo(() => {
+    return filterAndSortByDate(orders, (o) => o.saleDate || o.deliveryDate || o.createdAt, fromDate, toDate, sortOrder);
+  }, [orders, fromDate, toDate, sortOrder]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [fromDate, toDate, sortOrder]);
+
   const paginatedOrders = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
-    return orders.slice(start, start + pageSize);
-  }, [orders, currentPage, pageSize]);
+    return filteredOrders.slice(start, start + pageSize);
+  }, [filteredOrders, currentPage, pageSize]);
 
-  const totalPages = Math.ceil(orders.length / pageSize) || 1;
+  const totalPages = Math.ceil(filteredOrders.length / pageSize) || 1;
 
   // Xử lý xác nhận khách đã nhận hàng
   const handleOpenConfirm = (order) => {
@@ -369,6 +381,16 @@ export default function TrangDonShip() {
               </div>
             </div>
 
+          </div>
+          <div className="pt-3 mt-3 border-top">
+            <BoLocNgayVaSapXep
+              fromDate={fromDate}
+              onFromDateChange={setFromDate}
+              toDate={toDate}
+              onToDateChange={setToDate}
+              sortOrder={sortOrder}
+              onSortOrderChange={setSortOrder}
+            />
           </div>
         </div>
 

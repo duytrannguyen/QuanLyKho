@@ -93,7 +93,7 @@ export default function TabTongQuan({ data, trendMetric, setTrendMetric, totalRe
       </div>
 
       <div className="row g-4 mb-4">
-        {/* Sơ đồ 2: Doanh Thu Nguồn */}
+        {/* Sơ đồ 2: Xếp hạng Nguồn Chốt Đơn theo Số Đơn Hàng */}
         <div className="col-12 col-lg-7">
           <div className="card border-0 shadow-sm rounded-4 h-100 bg-white">
             <div className="card-header bg-transparent border-0 pt-4 pb-0 px-4 d-flex justify-content-between align-items-center">
@@ -102,28 +102,29 @@ export default function TabTongQuan({ data, trendMetric, setTrendMetric, totalRe
                   <Filter className="text-info" size={22} />
                   Xếp Hạng Nguồn Chốt Đơn
                 </h5>
+                <small className="text-muted">Tính theo tổng số đơn hàng hoàn tất</small>
               </div>
             </div>
             <div className="card-body p-4 d-flex flex-column justify-content-center" style={{ minHeight: 380 }}>
               <ResponsiveContainer width="100%" height={340}>
-                <BarChart layout="vertical" data={data.revenueBySource || []} margin={{ top: 10, right: 95, left: 0, bottom: 0 }}>
+                <BarChart layout="vertical" data={data.revenueBySource || []} margin={{ top: 10, right: 110, left: 0, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" opacity={0.5} />
                   <XAxis type="number" hide />
                   <YAxis type="category" dataKey="source" tick={{ fontSize: 13, fill: '#334155', fontWeight: 600 }} axisLine={false} tickLine={false} width={110} />
-                  <Tooltip content={renderMoneyTooltip} cursor={{ fill: '#f8fafc' }} />
-                  <Bar dataKey="revenue" name="Doanh thu" radius={[0, 6, 6, 0]} barSize={32}>
+                  <Tooltip content={renderCountTooltip} cursor={{ fill: '#f8fafc' }} />
+                  <Bar dataKey="orderCount" name="Số đơn hàng" radius={[0, 6, 6, 0]} barSize={32}>
                     {(data.revenueBySource || []).map((entry, idx) => {
                       const colorObj = BRAND_CHANNEL_COLORS[entry.source] || BRAND_CHANNEL_COLORS['Khác'];
                       return <Cell key={`cell-${idx}`} fill={colorObj.main} />;
                     })}
                     <LabelList
-                      dataKey="revenue"
+                      dataKey="orderCount"
                       position="right"
                       formatter={(val) => {
                         if (!val) return '';
-                        const pct = totalRevenue > 0 ? ((val / totalRevenue) * 100).toFixed(1) : 0;
-                        const moneyText = val >= 1e6 ? `${(val / 1e6).toFixed(1)} Tr` : dinhDangTien(val);
-                        return `${moneyText} (${pct}%)`;
+                        const totalOrd = (data.revenueBySource || []).reduce((s, r) => s + (Number(r.orderCount) || 0), 0);
+                        const pct = totalOrd > 0 ? ((val / totalOrd) * 100).toFixed(1) : 0;
+                        return `${val} đơn (${pct}%)`;
                       }}
                       fill="#475569" fontSize={12} fontWeight={600}
                     />

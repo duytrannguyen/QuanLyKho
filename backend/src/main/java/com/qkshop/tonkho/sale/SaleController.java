@@ -40,6 +40,8 @@ public class SaleController {
     private final com.qkshop.tonkho.accessory.AccessoryHistoryRepository accessoryHistoryRepository;
     private final com.qkshop.tonkho.part.PartRepository partRepository;
     private final com.qkshop.tonkho.part.PartHistoryRepository partHistoryRepository;
+    private final com.qkshop.tonkho.part.PartOrderRepository partOrderRepository;
+    private final com.qkshop.tonkho.part.PartOrderItemRepository partOrderItemRepository;
     private final com.qkshop.tonkho.crm.CrmQueryService crmQueryService;
     private final com.qkshop.tonkho.repair.RepairOrderService repairOrderService;
     private final com.qkshop.tonkho.salesreport.OrderDataSyncService orderDataSyncService;
@@ -364,11 +366,74 @@ public class SaleController {
             repairs.add(rMap);
         }
 
+        // 4. Linh kiện bán lẻ: Gom nhóm theo từng hóa đơn bán linh kiện (PartOrder)
+        List<com.qkshop.tonkho.part.PartOrder> directPartOrders = partOrderRepository.searchOrders(cleanKeyword);
+        List<com.qkshop.tonkho.part.PartOrderItem> partItems = partOrderItemRepository.searchWarrantyItems(cleanKeyword);
+
+        Map<Long, com.qkshop.tonkho.part.PartOrder> partOrderMap = new java.util.LinkedHashMap<>();
+        if (directPartOrders != null) {
+            for (com.qkshop.tonkho.part.PartOrder o : directPartOrders) {
+                if (o != null && o.getId() != null) {
+                    partOrderMap.put(o.getId(), o);
+                }
+            }
+        }
+        if (partItems != null) {
+            for (com.qkshop.tonkho.part.PartOrderItem item : partItems) {
+                if (item != null && item.getOrder() != null && item.getOrder().getId() != null) {
+                    partOrderMap.putIfAbsent(item.getOrder().getId(), item.getOrder());
+                }
+            }
+        }
+
+        List<Map<String, Object>> parts = new java.util.ArrayList<>();
+        for (com.qkshop.tonkho.part.PartOrder order : partOrderMap.values()) {
+            Map<String, Object> pm = new java.util.HashMap<>();
+            pm.put("id", order.getId());
+            pm.put("orderCode", order.getOrderCode());
+            pm.put("saleDate", order.getSaleDate());
+            pm.put("customerName", order.getCustomerName());
+            pm.put("customerPhone", order.getCustomerPhone());
+            pm.put("salesperson", order.getSalesperson());
+            pm.put("targetDevice", order.getTargetDevice());
+            pm.put("totalAmount", order.getTotalAmount());
+            pm.put("discount", order.getDiscount());
+            pm.put("finalAmount", order.getFinalAmount());
+            pm.put("saleNote", order.getSaleNote());
+            pm.put("status", order.getStatus());
+            pm.put("isShipping", order.getIsShipping());
+            pm.put("isDelivered", order.getIsDelivered());
+            pm.put("deliveryDate", order.getDeliveryDate());
+
+            List<Map<String, Object>> pItemList = new java.util.ArrayList<>();
+            if (order.getItems() != null) {
+                for (com.qkshop.tonkho.part.PartOrderItem item : order.getItems()) {
+                    Map<String, Object> itMap = new java.util.HashMap<>();
+                    itMap.put("id", item.getId());
+                    itMap.put("sku", item.getSku());
+                    itMap.put("partName", item.getPartName());
+                    itMap.put("category", item.getCategory());
+                    itMap.put("quantity", item.getQuantity());
+                    itMap.put("unitPrice", item.getUnitPrice());
+                    itMap.put("priceTier", item.getPriceTier());
+                    itMap.put("warrantyMonths", item.getWarrantyMonths());
+                    itMap.put("warrantyPeriod", item.getWarrantyPeriod());
+                    itMap.put("warrantyExpiry", item.getWarrantyExpiry());
+                    itMap.put("serialNumber", item.getSerialNumber());
+                    itMap.put("note", item.getNote());
+                    pItemList.add(itMap);
+                }
+            }
+            pm.put("items", pItemList);
+            parts.add(pm);
+        }
+
         Map<String, Object> data = new java.util.HashMap<>();
         data.put("keyword", cleanKeyword);
         data.put("machines", machines);
         data.put("accessories", accessories);
         data.put("repairs", repairs);
+        data.put("parts", parts);
 
         return ResponseEntity.ok(ApiResponse.okWithMessage("Tra cứu bảo hành thành công", data));
     }
@@ -466,7 +531,7 @@ public class SaleController {
             } catch (Exception ignored) {}
         }
 
-        boolean isCompanyWarranty = cc.getWarrantyPeriod() != null && (cc.getWarrantyPeriod().equalsIgnoreCase("Bảo hành hãng") || cc.getWarrantyPeriod().toLowerCase().contains("hãng"));
+        boolean isCompanyWarranty = com.qkshop.tonkho.salesreport.SourceNormalizer.isExternalWarranty(cc.getWarrantyPeriod());
         // Nếu là đơn ship nhưng chưa giao hàng đến khách: CHƯA kích hoạt bảo hành cửa hàng (hạn BH để trống), nhưng bảo hành hãng thì giữ nguyên!
         if (Boolean.TRUE.equals(cc.getIsShipping()) && !Boolean.TRUE.equals(cc.getIsDelivered()) && !isCompanyWarranty) {
             cc.setWarrantyExpiry(null);
@@ -517,7 +582,7 @@ public class SaleController {
         cc.setDeliveryDate(delDate);
         cc.setPaymentStatus("Đã thanh toán");
 
-        boolean isCompanyWarranty = cc.getWarrantyPeriod() != null && (cc.getWarrantyPeriod().equalsIgnoreCase("Bảo hành hãng") || cc.getWarrantyPeriod().toLowerCase().contains("hãng"));
+        boolean isCompanyWarranty = com.qkshop.tonkho.salesreport.SourceNormalizer.isExternalWarranty(cc.getWarrantyPeriod());
         if (!isCompanyWarranty) {
             // Kích hoạt tính hạn bảo hành từ ngày nhận hàng nếu là bảo hành cửa hàng
             if (cc.getWarrantyPeriod() != null && !cc.getWarrantyPeriod().isBlank()) {

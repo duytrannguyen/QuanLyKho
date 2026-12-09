@@ -136,60 +136,47 @@ export default function ModalXemQuyen({ show, onClose, user, availablePermission
                             {grantedInGroup}/{perms.length}
                           </span>
                         </div>
-                        <div className="p-2">
+                        <div className="divide-y">
                           {perms.map(p => {
                             const hasThis = isAdmin || userPermSet.has(p.code);
+                            const isCritical = Boolean(p.critical || CRITICAL_PERMISSIONS.has(p.code));
                             return (
                               <div 
                                 key={p.code} 
-                                className={`p-2 rounded-2 mb-1 d-flex align-items-start gap-2 ${hasThis ? 'bg-success-subtle' : 'bg-light text-muted opacity-60'}`}
+                                title={`${p.description} [${p.code}]`}
+                                className={`px-3 py-2 border-bottom border-light-subtle d-flex align-items-center gap-2 ${hasThis ? 'bg-success-subtle bg-opacity-50' : 'bg-white text-muted opacity-75'}`}
                               >
-                                <div className="pt-0.5">
+                                <div className="flex-shrink-0">
                                   {hasThis ? (
-                                    <CheckCircle2 size={16} className="text-success" />
+                                    <CheckCircle2 size={15} className="text-success" />
                                   ) : (
-                                    <XCircle size={16} className="text-secondary" />
+                                    <XCircle size={15} className="text-secondary" />
                                   )}
                                 </div>
-                                <div className="flex-grow-1">
-                                  <div className="d-flex align-items-center justify-content-between flex-wrap gap-1">
-                                    <div className="d-flex align-items-center gap-1.5 flex-wrap">
-                                      <span className={`fw-semibold small ${hasThis ? 'text-success-emphasis' : 'text-secondary'}`}>
-                                        {p.name}
+                                <div className="flex-grow-1 overflow-hidden">
+                                  <div className="d-flex align-items-center gap-1.5 flex-wrap">
+                                    <span className={`fw-semibold small ${hasThis ? 'text-success-emphasis' : 'text-secondary'}`}>
+                                      {p.name}
+                                    </span>
+                                    {p.type && (
+                                      <span
+                                        className={`badge rounded-pill ${
+                                          p.type === 'ACTION'
+                                            ? 'bg-warning-subtle text-warning-emphasis'
+                                            : 'bg-info-subtle text-info-emphasis'
+                                        }`}
+                                        style={{ fontSize: '0.62rem' }}
+                                      >
+                                        {p.type === 'ACTION' ? 'Thao tác' : 'Xem'}
                                       </span>
-                                      {p.type && (
-                                        <span
-                                          className={`badge rounded-pill ${
-                                            p.type === 'ACTION'
-                                              ? 'bg-warning-subtle text-warning-emphasis border border-warning-subtle'
-                                              : 'bg-info-subtle text-info-emphasis border border-info-subtle'
-                                          }`}
-                                          style={{ fontSize: '0.62rem' }}
-                                        >
-                                          {p.type === 'ACTION' ? 'Thao tác' : 'Chức năng'}
-                                        </span>
-                                      )}
-                                      {(p.critical || CRITICAL_PERMISSIONS.has(p.code)) && (
-                                        <span
-                                          className="badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle"
-                                          style={{ fontSize: '0.62rem' }}
-                                        >
-                                          ⚠️ Rủi ro cao
-                                        </span>
-                                      )}
-                                    </div>
-                                    <code style={{ fontSize: '0.65rem' }}>{p.code}</code>
+                                    )}
+                                    {isCritical && (
+                                      <span title="Quyền rủi ro cao" style={{ fontSize: '0.75rem' }}>⚠️</span>
+                                    )}
                                   </div>
-                                  <div style={{ fontSize: '0.75rem' }} className="text-secondary">
-                                    {p.description}
+                                  <div className="text-muted text-truncate" style={{ fontSize: '0.72rem' }}>
+                                    {p.module || p.description}
                                   </div>
-                                  {p.module && (
-                                    <div className="mt-1">
-                                      <span className="badge bg-white text-secondary border fw-normal" style={{ fontSize: '0.65rem' }}>
-                                        📍 {p.module}
-                                      </span>
-                                    </div>
-                                  )}
                                 </div>
                               </div>
                             );

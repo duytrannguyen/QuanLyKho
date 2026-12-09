@@ -22,7 +22,7 @@ public class UserController {
     private final UserService userService;
 
     @GetMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyRole('SUPERADMIN', 'ADMIN') or hasAuthority('SUPERADMIN') or hasAuthority('USER_MANAGE')")
     public ResponseEntity<ApiResponse<List<User>>> getUsers() {
         return ResponseEntity.ok(ApiResponse.ok(userService.getAllUsers()));
     }

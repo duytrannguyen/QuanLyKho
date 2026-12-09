@@ -8,7 +8,9 @@ import {
   getTodayDateString,
   tinhNgayHetHanBaoHanh,
   normalizePhoneInput,
-  isValidVietnamPhone
+  isValidVietnamPhone,
+  isExternalWarranty,
+  getExternalWarrantyMatch
 } from '../../../utils/dinh_dang';
 
 export function useLogicBanHang() {
@@ -222,9 +224,9 @@ export function useLogicBanHang() {
 
       if (
         scannedMachine.warrantyExpiry ||
-        (scannedMachine.warrantyPeriod && scannedMachine.warrantyPeriod.toLowerCase().includes('hãng'))
+        isExternalWarranty(scannedMachine.warrantyPeriod)
       ) {
-        prefillWarrantyOpt = 'Bảo hành hãng';
+        prefillWarrantyOpt = getExternalWarrantyMatch(scannedMachine.warrantyPeriod) || 'Bảo hành hãng';
       } else if (scannedMachine.warrantyPeriod) {
         const wp = scannedMachine.warrantyPeriod.trim();
         const matched = validPresets.find(p => p.toLowerCase() === wp.toLowerCase());
@@ -522,8 +524,8 @@ export function useLogicBanHang() {
       return;
     }
 
-    if (formData.warrantyOption === 'Bảo hành hãng' && (!formData.warrantyExpiry || !formData.warrantyExpiry.trim())) {
-      showToast('Vui lòng chọn ngày hết hạn cho gói Bảo hành hãng', 'danger');
+    if (isExternalWarranty(formData.warrantyOption) && (!formData.warrantyExpiry || !formData.warrantyExpiry.trim())) {
+      showToast(`Vui lòng chọn ngày hết hạn cho gói ${formData.warrantyOption}`, 'danger');
       return;
     }
 
@@ -576,8 +578,8 @@ export function useLogicBanHang() {
 
       const upgradeNoteParts = [];
       const machineWarrantyStr =
-        formData.warrantyOption === 'Bảo hành hãng'
-          ? 'Bảo hành hãng'
+        isExternalWarranty(formData.warrantyOption)
+          ? formData.warrantyOption
           : formData.warrantyOption === 'Khác'
             ? formData.customWarranty
             : formData.warrantyOption;
@@ -634,14 +636,14 @@ export function useLogicBanHang() {
           : null;
 
       const effectiveWarrantyPeriod =
-        formData.warrantyOption === 'Bảo hành hãng'
-          ? 'Bảo hành hãng'
+        isExternalWarranty(formData.warrantyOption)
+          ? formData.warrantyOption
           : formData.warrantyOption === 'Khác'
             ? formData.customWarranty
             : formData.warrantyOption;
 
       let calculatedWarrantyExpiry = null;
-      if (formData.warrantyOption === 'Bảo hành hãng') {
+      if (isExternalWarranty(formData.warrantyOption)) {
         calculatedWarrantyExpiry = formData.warrantyExpiry || null;
       } else if (formData.isShipping && !formData.isDelivered) {
         calculatedWarrantyExpiry = null;

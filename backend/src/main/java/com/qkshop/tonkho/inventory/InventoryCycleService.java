@@ -384,7 +384,7 @@ public class InventoryCycleService {
                 } catch (Exception ignored) {}
             }
 
-            boolean isCompanyWarranty = wp != null && (wp.equalsIgnoreCase("Bảo hành hãng") || wp.toLowerCase().contains("hãng"));
+            boolean isCompanyWarranty = com.qkshop.tonkho.salesreport.SourceNormalizer.isExternalWarranty(wp);
             if (isShipping && !isDelivered && !isCompanyWarranty) {
                 // Đơn ship đang gửi đi: Chưa kích hoạt bảo hành cửa hàng cho đến khi khách nhận được hàng
                 closed.setWarrantyExpiry(null);

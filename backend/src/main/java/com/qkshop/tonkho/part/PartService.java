@@ -7,6 +7,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.text.Normalizer;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 
 @Slf4j
@@ -16,6 +18,9 @@ public class PartService {
 
     private final PartRepository partRepository;
     private final PartHistoryRepository partHistoryRepository;
+    private final PartOrderRepository partOrderRepository;
+    private final com.qkshop.tonkho.core.service.InvoiceCodeService invoiceCodeService;
+    private final com.qkshop.tonkho.salesreport.OrderDataSyncService orderDataSyncService;
 
     public List<Part> getAllParts(String keyword, String category, String stockFilter) {
         List<Part> list;
@@ -357,6 +362,404 @@ public class PartService {
             return partHistoryRepository.findBySkuOrderByCreatedAtDesc(sku.trim());
         }
         return partHistoryRepository.findAllByOrderByCreatedAtDesc();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // BÁN LINH KIỆN LẺ & QUẢN LÝ ĐƠN LINH KIỆN
+    // ═══════════════════════════════════════════════════════════════════════
+
+    @SuppressWarnings("unchecked")
+    @Transactional(rollbackFor = Exception.class)
+    public PartOrder createPartOrder(Map<String, Object> payload, String username) {
+        List<Map<String, Object>> itemsReq = (List<Map<String, Object>>) payload.get("parts");
+        if (itemsReq == null || itemsReq.isEmpty()) {
+            throw new IllegalArgumentException("Vui lòng chọn ít nhất 1 linh kiện để xuất bán");
+        }
+
+        String customerName = strVal(payload.get("customerName"));
+        String customerPhone = strVal(payload.get("customerPhone"));
+        if (customerName.isEmpty() || customerPhone.isEmpty()) {
+            throw new IllegalArgumentException("Vui lòng nhập Tên khách hàng và Số điện thoại");
+        }
+
+        String normalizedPhone = com.qkshop.tonkho.crm.PhoneNormalizer.normalize(customerPhone);
+        if (normalizedPhone == null) {
+            throw new IllegalArgumentException("Số điện thoại không hợp lệ (Vui lòng nhập 10 chữ số, bắt đầu bằng 03, 05, 07, 08, 09)");
+        }
+
+        String salesperson = strVal(payload.get("salesperson"));
+        if (salesperson.isEmpty() && username != null && !username.isBlank()) {
+            salesperson = username;
+        }
+        String saleNote = strVal(payload.get("saleNote"));
+        String targetDevice = strVal(payload.get("targetDevice"));
+
+        LocalDateTime saleDate = LocalDateTime.now();
+        String saleDateStr = strVal(payload.get("saleDate"));
+        if (!saleDateStr.isEmpty()) {
+            try {
+                if (saleDateStr.length() == 10) {
+                    LocalDate parsedDate = LocalDate.parse(saleDateStr);
+                    saleDate = parsedDate.equals(LocalDate.now()) ? LocalDateTime.now() : parsedDate.atStartOfDay();
+                } else {
+                    saleDate = LocalDateTime.parse(saleDateStr);
+                }
+            } catch (Exception ignored) {}
+        }
+
+        boolean isShipping = parseBoolean(payload.get("isShipping"), false);
+        boolean isDelivered = !isShipping || parseBoolean(payload.get("isDelivered"), false);
+        boolean pendingShipping = isShipping && !isDelivered;
+        LocalDate deliveryDate = null;
+        String deliveryDateStr = strVal(payload.get("deliveryDate"));
+        if (!deliveryDateStr.isEmpty()) {
+            try {
+                deliveryDate = LocalDate.parse(deliveryDateStr.substring(0, 10));
+            } catch (Exception ignored) {}
+        }
+        if (isDelivered && isShipping && deliveryDate == null) {
+            deliveryDate = LocalDate.now();
+        }
+
+        String shippingCarrier = isShipping ? strVal(payload.get("shippingCarrier")) : null;
+        String trackingCode = isShipping ? strVal(payload.get("trackingCode")) : null;
+        String shippingAddress = isShipping ? strVal(payload.get("shippingAddress")) : null;
+        BigDecimal depositAmount = isShipping ? parseBigDecimal(payload.get("depositAmount"), BigDecimal.ZERO) : BigDecimal.ZERO;
+
+        String orderCode = invoiceCodeService.generatePartInvoiceCode(saleDate);
+
+        PartOrder order = PartOrder.builder()
+                .orderCode(orderCode)
+                .saleDate(saleDate)
+                .customerName(customerName)
+                .customerPhone(normalizedPhone)
+                .salesperson(salesperson.isEmpty() ? null : salesperson)
+                .targetDevice(targetDevice.isEmpty() ? null : targetDevice)
+                .saleNote(saleNote.isEmpty() ? null : saleNote)
+                .isShipping(isShipping)
+                .isDelivered(isDelivered)
+                .deliveryDate(deliveryDate)
+                .shippingCarrier(shippingCarrier != null && !shippingCarrier.isEmpty() ? shippingCarrier : null)
+                .trackingCode(trackingCode != null && !trackingCode.isEmpty() ? trackingCode : null)
+                .shippingAddress(shippingAddress != null && !shippingAddress.isEmpty() ? shippingAddress : null)
+                .depositAmount(depositAmount)
+                .status(pendingShipping ? "PENDING_SHIPPING" : "COMPLETED")
+                .totalAmount(BigDecimal.ZERO)
+                .discount(BigDecimal.ZERO)
+                .finalAmount(BigDecimal.ZERO)
+                .build();
+
+        BigDecimal totalAmount = BigDecimal.ZERO;
+        LocalDate warrantyBaseDate = pendingShipping ? null : (deliveryDate != null ? deliveryDate : saleDate.toLocalDate());
+
+        for (Map<String, Object> itemReq : itemsReq) {
+            String sku = strVal(itemReq.get("sku"));
+            int quantity = parseInteger(itemReq.get("quantity"), 1);
+            if (sku.isEmpty() || quantity <= 0) {
+                throw new IllegalArgumentException("Thông tin mã linh kiện hoặc số lượng không hợp lệ");
+            }
+
+            Part part = partRepository.findBySkuForUpdate(sku)
+                    .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy linh kiện với mã SKU: " + sku));
+
+            if (part.getQuantity() < quantity) {
+                throw new IllegalStateException("Linh kiện " + part.getName() + " (SKU: " + part.getSku()
+                        + ") không đủ tồn kho (Còn: " + part.getQuantity() + ", Yêu cầu: " + quantity + ")");
+            }
+
+            part.setQuantity(part.getQuantity() - quantity);
+            partRepository.save(part);
+
+            BigDecimal unitPrice = part.getRetailPrice() != null ? part.getRetailPrice() : BigDecimal.ZERO;
+            if (itemReq.get("unitPrice") != null && !itemReq.get("unitPrice").toString().trim().isEmpty()) {
+                unitPrice = parseBigDecimal(itemReq.get("unitPrice"), unitPrice);
+            } else if (itemReq.get("price") != null && !itemReq.get("price").toString().trim().isEmpty()) {
+                unitPrice = parseBigDecimal(itemReq.get("price"), unitPrice);
+            }
+            if (unitPrice.compareTo(BigDecimal.ZERO) < 0) {
+                throw new IllegalArgumentException("Đơn giá bán không được âm cho linh kiện: " + part.getName());
+            }
+
+            String priceTier = strVal(itemReq.get("priceTier"));
+            if (priceTier.isEmpty()) priceTier = "RETAIL";
+
+            Integer wValue = itemReq.get("warrantyValue") != null && !itemReq.get("warrantyValue").toString().trim().isEmpty()
+                    ? parseInteger(itemReq.get("warrantyValue"), 0) : null;
+            String wUnit = strVal(itemReq.get("warrantyUnit")).toUpperCase();
+            if (wUnit.isEmpty()) wUnit = "THANG";
+            String wPeriodReq = strVal(itemReq.get("warrantyPeriod"));
+            int defaultMonths = part.getWarrantyMonths() != null ? part.getWarrantyMonths() : 0;
+            int wMonths = parseInteger(itemReq.get("warrantyMonths"), defaultMonths);
+
+            String warrantyPeriod;
+            LocalDate warrantyExpiry = null;
+
+            if (wValue != null && wValue > 0) {
+                if ("NGAY".equals(wUnit)) {
+                    warrantyPeriod = !wPeriodReq.isEmpty() ? wPeriodReq : (wValue + " Ngày");
+                    wMonths = (int) Math.ceil(wValue / 30.0);
+                    if (warrantyBaseDate != null) warrantyExpiry = warrantyBaseDate.plusDays(wValue);
+                } else if ("NAM".equals(wUnit)) {
+                    warrantyPeriod = !wPeriodReq.isEmpty() ? wPeriodReq : (wValue + " Năm");
+                    wMonths = wValue * 12;
+                    if (warrantyBaseDate != null) warrantyExpiry = warrantyBaseDate.plusYears(wValue);
+                } else {
+                    warrantyPeriod = !wPeriodReq.isEmpty() ? wPeriodReq : (wValue + " Tháng");
+                    wMonths = wValue;
+                    if (warrantyBaseDate != null) warrantyExpiry = warrantyBaseDate.plusMonths(wValue);
+                }
+            } else if (wValue != null && wValue == 0) {
+                warrantyPeriod = "Không BH";
+                wMonths = 0;
+            } else if (wMonths > 0) {
+                warrantyPeriod = !wPeriodReq.isEmpty() ? wPeriodReq : (wMonths + " Tháng");
+                if (warrantyBaseDate != null) warrantyExpiry = warrantyBaseDate.plusMonths(wMonths);
+            } else {
+                warrantyPeriod = "Không BH";
+                wMonths = 0;
+            }
+
+            String serialNumber = strVal(itemReq.get("serialNumber"));
+            String itemNote = strVal(itemReq.get("note"));
+
+            PartOrderItem orderItem = PartOrderItem.builder()
+                    .partId(part.getId())
+                    .sku(part.getSku())
+                    .partName(part.getName())
+                    .category(part.getCategory())
+                    .quantity(quantity)
+                    .unitPrice(unitPrice)
+                    .importPriceSnapshot(part.getImportPrice() != null ? part.getImportPrice() : BigDecimal.ZERO)
+                    .priceTier(priceTier.toUpperCase())
+                    .warrantyMonths(wMonths)
+                    .warrantyPeriod(warrantyPeriod)
+                    .warrantyExpiry(warrantyExpiry)
+                    .serialNumber(serialNumber.isEmpty() ? null : serialNumber)
+                    .note(itemNote.isEmpty() ? null : itemNote)
+                    .build();
+
+            order.addItem(orderItem);
+            totalAmount = totalAmount.add(unitPrice.multiply(BigDecimal.valueOf(quantity)));
+
+            PartHistory history = PartHistory.builder()
+                    .sku(part.getSku())
+                    .name(part.getName())
+                    .quantity(-quantity)
+                    .price(unitPrice)
+                    .action("SELL")
+                    .orderCode(orderCode)
+                    .customerName(customerName)
+                    .customerPhone(normalizedPhone)
+                    .note("Xuất bán lẻ đơn " + orderCode
+                            + (!targetDevice.isEmpty() ? " • Máy: " + targetDevice : "")
+                            + (!serialNumber.isEmpty() ? " • SN/Tem: " + serialNumber : "")
+                            + (!itemNote.isEmpty() ? " • " + itemNote : ""))
+                    .createdBy(username != null ? username : (!salesperson.isEmpty() ? salesperson : "BÁN HÀNG"))
+                    .build();
+            partHistoryRepository.save(history);
+        }
+
+        BigDecimal discount = parseBigDecimal(payload.get("discount"), BigDecimal.ZERO);
+        if (discount.compareTo(BigDecimal.ZERO) < 0) discount = BigDecimal.ZERO;
+        BigDecimal finalAmount = totalAmount.subtract(discount);
+        if (finalAmount.compareTo(BigDecimal.ZERO) < 0) finalAmount = BigDecimal.ZERO;
+
+        order.setTotalAmount(totalAmount);
+        order.setDiscount(discount);
+        order.setFinalAmount(finalAmount);
+
+        if (isShipping) {
+            BigDecimal codAmount = payload.get("codAmount") != null && !payload.get("codAmount").toString().trim().isEmpty()
+                    ? parseBigDecimal(payload.get("codAmount"), finalAmount.subtract(depositAmount).max(BigDecimal.ZERO))
+                    : finalAmount.subtract(depositAmount).max(BigDecimal.ZERO);
+            order.setCodAmount(codAmount);
+        } else {
+            order.setCodAmount(BigDecimal.ZERO);
+        }
+
+        PartOrder saved = partOrderRepository.save(order);
+        syncPartOrderToSalesOrder(saved, null, true);
+
+        log.info("Đã tạo đơn bán linh kiện {} cho khách {} ({}), tổng thực thu: {}",
+                saved.getOrderCode(), saved.getCustomerName(), saved.getCustomerPhone(), saved.getFinalAmount());
+        return saved;
+    }
+
+    @Transactional(readOnly = true)
+    public List<PartOrder> getPartOrders(String keyword, String status) {
+        List<PartOrder> list = (keyword != null && !keyword.trim().isEmpty())
+                ? partOrderRepository.searchOrders(keyword.trim())
+                : partOrderRepository.findAllByOrderBySaleDateDesc();
+
+        if (status != null && !status.trim().isEmpty() && !"ALL".equalsIgnoreCase(status.trim())) {
+            String st = status.trim().toUpperCase();
+            list = list.stream()
+                    .filter(o -> o.getStatus() != null && o.getStatus().equalsIgnoreCase(st))
+                    .toList();
+        }
+        return list;
+    }
+
+    @Transactional(readOnly = true)
+    public PartOrder getPartOrderById(Long id) {
+        return partOrderRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn bán linh kiện với ID: " + id));
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public PartOrder updatePartOrder(Long id, Map<String, Object> payload, String username) {
+        PartOrder order = getPartOrderById(id);
+
+        if (payload.containsKey("customerName")) {
+            String name = strVal(payload.get("customerName"));
+            if (!name.isEmpty()) order.setCustomerName(name);
+        }
+        if (payload.containsKey("customerPhone")) {
+            String phone = strVal(payload.get("customerPhone"));
+            if (!phone.isEmpty()) {
+                String norm = com.qkshop.tonkho.crm.PhoneNormalizer.normalize(phone);
+                if (norm == null) {
+                    throw new IllegalArgumentException("Số điện thoại không hợp lệ");
+                }
+                order.setCustomerPhone(norm);
+            }
+        }
+        if (payload.containsKey("salesperson")) {
+            String sp = strVal(payload.get("salesperson"));
+            order.setSalesperson(sp.isEmpty() ? null : sp);
+        }
+        if (payload.containsKey("targetDevice")) {
+            String td = strVal(payload.get("targetDevice"));
+            order.setTargetDevice(td.isEmpty() ? null : td);
+        }
+        if (payload.containsKey("saleNote")) {
+            order.setSaleNote(strVal(payload.get("saleNote")));
+        }
+        if (payload.containsKey("discount")) {
+            BigDecimal disc = parseBigDecimal(payload.get("discount"), order.getDiscount());
+            if (disc.compareTo(BigDecimal.ZERO) < 0) disc = BigDecimal.ZERO;
+            order.setDiscount(disc);
+            BigDecimal total = order.getTotalAmount() != null ? order.getTotalAmount() : BigDecimal.ZERO;
+            order.setFinalAmount(total.subtract(disc).max(BigDecimal.ZERO));
+        }
+
+        PartOrder saved = partOrderRepository.save(order);
+        syncPartOrderToSalesOrder(saved, null, true);
+        log.info("Người dùng {} đã cập nhật đơn bán linh kiện {}", username, saved.getOrderCode());
+        return saved;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public PartOrder returnPartOrder(Long id, String reason, String username) {
+        PartOrder order = getPartOrderById(id);
+        if ("RETURNED".equalsIgnoreCase(order.getStatus()) || "CANCELLED".equalsIgnoreCase(order.getStatus())) {
+            throw new IllegalStateException("Đơn linh kiện " + order.getOrderCode() + " đã được hoàn trả hoặc hủy trước đó");
+        }
+
+        if (order.getItems() != null) {
+            for (PartOrderItem item : order.getItems()) {
+                if (item.getSku() != null && item.getQuantity() != null && item.getQuantity() > 0) {
+                    partRepository.findBySkuForUpdate(item.getSku()).ifPresent(part -> {
+                        part.setQuantity(part.getQuantity() + item.getQuantity());
+                        partRepository.save(part);
+                    });
+
+                    PartHistory history = PartHistory.builder()
+                            .sku(item.getSku())
+                            .name(item.getPartName())
+                            .quantity(item.getQuantity())
+                            .price(item.getUnitPrice())
+                            .action("RETURN")
+                            .orderCode(order.getOrderCode())
+                            .customerName(order.getCustomerName())
+                            .customerPhone(order.getCustomerPhone())
+                            .note("Hoàn trả đơn linh kiện " + order.getOrderCode()
+                                    + (reason != null && !reason.isBlank() ? " • Lý do: " + reason.trim() : ""))
+                            .createdBy(username != null ? username : "SYSTEM")
+                            .build();
+                    partHistoryRepository.save(history);
+                }
+                item.setWarrantyPeriod("Đã hủy (Hoàn hàng)");
+                item.setWarrantyExpiry(null);
+            }
+        }
+
+        order.setStatus("RETURNED");
+        String existingNote = order.getSaleNote() != null ? order.getSaleNote() : "";
+        String appendNote = "[HOÀN HÀNG] " + (reason != null && !reason.isBlank() ? reason.trim() : "Khách trả linh kiện về kho");
+        order.setSaleNote(existingNote.isBlank() ? appendNote : (existingNote + "\n" + appendNote));
+
+        PartOrder saved = partOrderRepository.save(order);
+        syncPartOrderToSalesOrder(saved, "Đã hoàn tiền", false);
+        log.info("Người dùng {} đã hoàn trả đơn bán linh kiện {}", username, saved.getOrderCode());
+        return saved;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public PartOrder confirmPartOrderDelivery(Long id, LocalDate deliveryDate, String username) {
+        PartOrder order = getPartOrderById(id);
+        if ("RETURNED".equalsIgnoreCase(order.getStatus()) || "CANCELLED".equalsIgnoreCase(order.getStatus())) {
+            throw new IllegalStateException("Không thể xác nhận giao hàng cho đơn đã hủy/hoàn");
+        }
+
+        LocalDate actualDate = deliveryDate != null ? deliveryDate : LocalDate.now();
+        order.setIsDelivered(true);
+        order.setDeliveryDate(actualDate);
+        order.setStatus("COMPLETED");
+
+        if (order.getItems() != null) {
+            for (PartOrderItem item : order.getItems()) {
+                if (item.getWarrantyExpiry() == null && item.getWarrantyMonths() != null && item.getWarrantyMonths() > 0) {
+                    String wp = item.getWarrantyPeriod() != null ? item.getWarrantyPeriod().toLowerCase(Locale.ROOT) : "";
+                    if (wp.contains("ngày")) {
+                        int days = extractLeadingInt(wp, item.getWarrantyMonths() * 30);
+                        item.setWarrantyExpiry(actualDate.plusDays(days));
+                    } else if (wp.contains("năm")) {
+                        int years = extractLeadingInt(wp, Math.max(1, item.getWarrantyMonths() / 12));
+                        item.setWarrantyExpiry(actualDate.plusYears(years));
+                    } else {
+                        item.setWarrantyExpiry(actualDate.plusMonths(item.getWarrantyMonths()));
+                    }
+                }
+            }
+        }
+
+        PartOrder saved = partOrderRepository.save(order);
+        syncPartOrderToSalesOrder(saved, "Đã thanh toán", false);
+        log.info("Người dùng {} đã xác nhận giao thành công đơn linh kiện {} ngày {}", username, saved.getOrderCode(), actualDate);
+        return saved;
+    }
+
+    private void syncPartOrderToSalesOrder(PartOrder order, String explicitPaymentStatus, boolean overwriteCustomerName) {
+        if (orderDataSyncService == null) return;
+        try {
+            orderDataSyncService.syncPartOrderToSalesOrder(order, explicitPaymentStatus, overwriteCustomerName);
+        } catch (Exception e) {
+            log.warn("Không thể đồng bộ SalesOrder từ PartOrder {}: {}", order.getOrderCode(), e.getMessage());
+        }
+    }
+
+    private String strVal(Object val) {
+        return val == null ? "" : val.toString().trim();
+    }
+
+    private boolean parseBoolean(Object val, boolean defaultValue) {
+        if (val == null) return defaultValue;
+        if (val instanceof Boolean b) return b;
+        String s = val.toString().trim();
+        if (s.isEmpty()) return defaultValue;
+        return "true".equalsIgnoreCase(s) || "1".equals(s);
+    }
+
+    private int extractLeadingInt(String text, int fallback) {
+        if (text == null) return fallback;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)").matcher(text);
+        if (m.find()) {
+            try {
+                return Integer.parseInt(m.group(1));
+            } catch (Exception ignored) {}
+        }
+        return fallback;
     }
 
     public String generateNextSku(String category) {

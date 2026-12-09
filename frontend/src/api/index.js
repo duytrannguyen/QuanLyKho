@@ -147,6 +147,7 @@ export const apiPhuKien = {
   sellStandalone: (payload) => axiosClient.post('/accessory/sell-standalone', payload),
   getOrders: () => axiosClient.get('/accessory/orders', { silent: true }),
   getOrderById: (id) => axiosClient.get(`/accessory/order/${id}`, { silent: true }),
+  returnOrder: (id, payload) => axiosClient.post(`/accessory/orders/${id}/return`, payload),
   getDefaultGifts: () => axiosClient.get('/accessory/default-gifts', { silent: true }),
   saveDefaultGifts: (bundleJson) => axiosClient.post('/accessory/default-gifts/save', { bundleJson }),
 };
@@ -239,4 +240,10 @@ export const apiLinhKien = {
   updatePart: (id, payload) => axiosClient.put(`/part/${id}`, payload),
   deletePart: (id) => axiosClient.delete(`/part/${id}`),
   getHistory: (params) => axiosClient.get('/part/history', { params, silent: true }),
+  sellStandalone: (payload) => axiosClient.post('/part/sell-standalone', payload),
+  getOrders: (params) => axiosClient.get('/part/orders', { params, silent: true }),
+  getOrderById: (id) => axiosClient.get(`/part/order/${id}`, { silent: true }),
+  updateOrder: (id, payload) => axiosClient.put(`/part/order/${id}`, payload),
+  returnOrder: (id, payload) => axiosClient.post(`/part/order/${id}/return`, payload || {}),
+  confirmDelivery: (id, payload) => axiosClient.post(`/part/order/${id}/confirm-delivery`, payload || {}),
 };

@@ -210,7 +210,8 @@ public class AccessoryService {
             String strDate = saleDateObj.toString().trim();
             try {
                 if (strDate.length() == 10) {
-                    saleDate = java.time.LocalDate.parse(strDate).atStartOfDay();
+                    java.time.LocalDate parsedDate = java.time.LocalDate.parse(strDate);
+                    saleDate = parsedDate.equals(java.time.LocalDate.now()) ? LocalDateTime.now() : parsedDate.atStartOfDay();
                 } else {
                     saleDate = LocalDateTime.parse(strDate);
                 }
@@ -348,6 +349,49 @@ public class AccessoryService {
         // Tự động đồng bộ sang sổ cái SalesOrder để Báo cáo Doanh số ghi nhận đầy đủ
         syncAccessoryOrderToSalesOrder(saved);
 
+        return saved;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public AccessoryOrder returnAccessoryOrder(Long id, String reason, String username) {
+        AccessoryOrder order = accessoryOrderRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn phụ kiện với ID: " + id));
+        if ("RETURNED".equalsIgnoreCase(order.getStatus()) || "CANCELLED".equalsIgnoreCase(order.getStatus())) {
+            throw new IllegalStateException("Đơn phụ kiện " + order.getOrderCode() + " đã được hoàn trả hoặc hủy trước đó");
+        }
+
+        if (order.getItems() != null) {
+            for (AccessoryOrderItem item : order.getItems()) {
+                if (item.getSku() != null && item.getQuantity() != null && item.getQuantity() > 0) {
+                    accessoryRepository.findBySku(item.getSku()).ifPresent(acc -> {
+                        acc.setQuantity(acc.getQuantity() + item.getQuantity());
+                        accessoryRepository.save(acc);
+                    });
+
+                    AccessoryHistory history = new AccessoryHistory();
+                    history.setSku(item.getSku());
+                    history.setName(item.getAccessoryName());
+                    history.setQuantity(item.getQuantity());
+                    history.setPrice(item.getPrice());
+                    history.setAction("RETURN");
+                    history.setCustomerName(order.getCustomerName());
+                    history.setCustomerPhone(order.getCustomerPhone());
+                    history.setNote("Hoàn trả đơn phụ kiện " + order.getOrderCode()
+                            + (reason != null && !reason.isBlank() ? " • Lý do: " + reason.trim() : ""));
+                    accessoryHistoryRepository.save(history);
+                }
+                item.setWarrantyPeriod("Đã hủy (Hoàn hàng)");
+                item.setWarrantyExpiry(null);
+            }
+        }
+
+        order.setStatus("RETURNED");
+        String existingNote = order.getSaleNote() != null ? order.getSaleNote() : "";
+        String appendNote = "[HOÀN HÀNG] " + (reason != null && !reason.isBlank() ? reason.trim() : "Khách trả phụ kiện về kho");
+        order.setSaleNote(existingNote.isBlank() ? appendNote : (existingNote + "\n" + appendNote));
+
+        AccessoryOrder saved = accessoryOrderRepository.save(order);
+        syncAccessoryOrderToSalesOrder(saved);
         return saved;
     }
 

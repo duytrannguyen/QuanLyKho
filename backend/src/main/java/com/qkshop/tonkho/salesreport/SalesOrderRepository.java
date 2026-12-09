@@ -144,7 +144,7 @@ public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long> {
           AND s.orderStatus = 'Hoàn tất'
           AND (s.paymentStatus = 'Đã thanh toán' OR s.paymentStatus IS NULL)
         GROUP BY s.normalizedSource
-        ORDER BY totalRevenue DESC
+        ORDER BY orderCount DESC, totalRevenue DESC
     """)
     List<GroupAggregate> getRevenueBySource(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
 
@@ -310,6 +310,7 @@ public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long> {
         SELECT
             CASE 
                 WHEN s.orderCategory = 'ACCESSORY' THEN 'Phụ kiện'
+                WHEN s.orderCategory = 'PART' THEN 'Linh kiện'
                 WHEN s.orderCategory = 'REPAIR' THEN 'Dịch vụ sửa chữa'
                 ELSE 'Máy móc'
             END AS groupName,
@@ -324,6 +325,7 @@ public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long> {
         GROUP BY 
             CASE 
                 WHEN s.orderCategory = 'ACCESSORY' THEN 'Phụ kiện'
+                WHEN s.orderCategory = 'PART' THEN 'Linh kiện'
                 WHEN s.orderCategory = 'REPAIR' THEN 'Dịch vụ sửa chữa'
                 ELSE 'Máy móc'
             END

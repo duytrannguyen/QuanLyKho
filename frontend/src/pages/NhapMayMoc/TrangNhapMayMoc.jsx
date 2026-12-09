@@ -15,7 +15,7 @@ import {
 import { apiMayMoc, apiTonKho, apiNhapKho, apiCatalog } from '../../api';
 import { useToast } from '../../contexts/notification/NguCanhThongBao';
 import { INTAKE_TYPE_MAP, CYCLE_STATE_MAP } from '../../constants/trangThai';
-import { formatCurrency, parseCurrency, formatDate, getTodayDateString } from '../../utils/dinh_dang';
+import { formatCurrency, parseCurrency, formatDate, getTodayDateString, isExternalWarranty, getExternalWarrantyMatch } from '../../utils/dinh_dang';
 
 const DEFAULT_RAM_OPTIONS = ['4GB', '8GB', '12GB', '16GB', '18GB', '20GB', '24GB', '32GB', '36GB', '48GB', '64GB'];
 const DEFAULT_SSD_OPTIONS = ['128GB', '256GB', '512GB', '1TB', '2TB'];
@@ -501,8 +501,8 @@ export default function TrangNhapMayMoc() {
           initialStatus: m.state === 'READY' ? 'READY' : 'NEEDS_INSPECTION',
           importDate: m.state !== 'CLOSED' && m.intakeAt ? String(m.intakeAt).substring(0, 10) : getTodayDateString(),
           warrantyOption:
-            m.warrantyExpiry || (m.warrantyPeriod && m.warrantyPeriod.toLowerCase().includes('hãng'))
-              ? 'Bảo hành hãng'
+            m.warrantyExpiry || isExternalWarranty(m.warrantyPeriod)
+              ? (getExternalWarrantyMatch(m.warrantyPeriod) || 'Bảo hành hãng')
               : ['BH phần cứng 3 tháng', 'BH phần cứng 6 tháng', 'BH phần cứng 9 tháng', 'BH phần cứng 12 tháng', 'Không BH'].includes(m.warrantyPeriod)
                 ? m.warrantyPeriod
                 : m.warrantyPeriod
@@ -510,7 +510,7 @@ export default function TrangNhapMayMoc() {
                   : '',
           warrantyPeriod: m.warrantyPeriod || '',
           warrantyExpiry: m.warrantyExpiry ? m.warrantyExpiry.substring(0, 10) : '',
-          customWarranty: !['BH phần cứng 3 tháng', 'BH phần cứng 6 tháng', 'BH phần cứng 9 tháng', 'BH phần cứng 12 tháng', 'Bảo hành hãng', 'Không BH'].includes(m.warrantyPeriod)
+          customWarranty: (!['BH phần cứng 3 tháng', 'BH phần cứng 6 tháng', 'BH phần cứng 9 tháng', 'BH phần cứng 12 tháng', 'Không BH'].includes(m.warrantyPeriod) && !isExternalWarranty(m.warrantyPeriod))
             ? (m.warrantyPeriod || '')
             : '',
           cpu: !m.cpu || m.cpu === 'N/A' ? '' : normalizeCpuValue(m.cpu),
@@ -579,13 +579,13 @@ export default function TrangNhapMayMoc() {
     try {
       const resolvedWarranty = !form.warrantyOption
         ? null
-        : form.warrantyOption === 'Bảo hành hãng'
-          ? 'Bảo hành hãng'
+        : isExternalWarranty(form.warrantyOption)
+          ? form.warrantyOption
           : form.warrantyOption === 'Khác'
             ? (form.customWarranty ? form.customWarranty.trim() : null)
             : form.warrantyOption;
       const resolvedExpiry =
-        form.warrantyOption === 'Bảo hành hãng' && form.warrantyExpiry ? form.warrantyExpiry : null;
+        isExternalWarranty(form.warrantyOption) && form.warrantyExpiry ? form.warrantyExpiry : null;
       const resolvedSegment =
         form.segment || SEGMENT_LABEL_MAP[detectSegmentCode(form.brand, form.productLine, form.modelFull)];
 
@@ -837,13 +837,13 @@ export default function TrangNhapMayMoc() {
   const resolveBulkWarranty = () => {
     const resolvedWarranty = !bulkForm.warrantyOption
       ? null
-      : bulkForm.warrantyOption === 'Bảo hành hãng'
-        ? 'Bảo hành hãng'
+      : isExternalWarranty(bulkForm.warrantyOption)
+        ? bulkForm.warrantyOption
         : bulkForm.warrantyOption === 'Khác'
           ? (bulkForm.customWarranty ? bulkForm.customWarranty.trim() : null)
           : bulkForm.warrantyOption;
     const resolvedExpiry =
-      bulkForm.warrantyOption === 'Bảo hành hãng' && bulkForm.warrantyExpiry
+      isExternalWarranty(bulkForm.warrantyOption) && bulkForm.warrantyExpiry
         ? bulkForm.warrantyExpiry
         : null;
     return {
@@ -1334,7 +1334,7 @@ export default function TrangNhapMayMoc() {
                   <div className="col-md-6">
                     <div className="d-flex justify-content-between align-items-center mb-1">
                       <label className={labelClass}>Gói bảo hành</label>
-                      {form.warrantyOption && form.warrantyOption !== 'Bảo hành hãng' && (
+                      {form.warrantyOption && !isExternalWarranty(form.warrantyOption) && (
                         <span className="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle rounded-pill">
                           Kích hoạt khi bán
                         </span>
@@ -1351,16 +1351,19 @@ export default function TrangNhapMayMoc() {
                       <option value="BH phần cứng 9 tháng">BH phần cứng 9 tháng</option>
                       <option value="BH phần cứng 12 tháng">BH phần cứng 12 tháng</option>
                       <option value="Bảo hành hãng">Bảo hành hãng</option>
+                      <option value="Bảo hành FPT">Bảo hành FPT</option>
+                      <option value="Bảo hành TGDD">Bảo hành TGDD</option>
+                      <option value="Bảo hành DMX">Bảo hành DMX</option>
                       <option value="Không BH">Không BH</option>
                       <option value="Khác">Khác (Tự nhập)</option>
                     </select>
                   </div>
 
-                  {form.warrantyOption === 'Bảo hành hãng' && (
+                  {isExternalWarranty(form.warrantyOption) && (
                     <div className="col-md-12 mt-2">
                       <div className="p-3 bg-white rounded-3 border border-primary border-opacity-25 shadow-sm">
                         <label className="form-label fw-bold text-primary mb-2 small">
-                          Ngày kết thúc bảo hành hãng (Không bắt buộc)
+                          Ngày kết thúc {form.warrantyOption.toLowerCase()} (Không bắt buộc)
                         </label>
                         <input
                           type="date"
@@ -1369,7 +1372,7 @@ export default function TrangNhapMayMoc() {
                           onChange={(e) => handleChange('warrantyExpiry', e.target.value)}
                         />
                         <div className="text-muted mt-2 fst-italic" style={{ fontSize: '0.8rem' }}>
-                          * Có thể để trống và cập nhật sau khi tra cứu được trên trang web của hãng.
+                          * Có thể để trống và cập nhật sau khi tra cứu được trên hệ thống bảo hành tương ứng.
                         </div>
                       </div>
                     </div>
@@ -1396,7 +1399,7 @@ export default function TrangNhapMayMoc() {
                     <div className="col-12 text-muted" style={{ fontSize: '0.8rem' }}>
                       Không bắt buộc, có thể cập nhật sau khi máy đã lưu kho.
                     </div>
-                  ) : form.warrantyOption !== 'Bảo hành hãng' ? (
+                  ) : !isExternalWarranty(form.warrantyOption) ? (
                     <div className="col-12 text-muted" style={{ fontSize: '0.8rem' }}>
                       Thời gian bảo hành bắt đầu tính từ ngày xuất bán máy cho khách.
                     </div>
@@ -1851,7 +1854,7 @@ export default function TrangNhapMayMoc() {
                       <div className="col-12 col-sm-6">
                         <div className="d-flex justify-content-between align-items-center mb-1">
                           <label className={labelClass}>Gói bảo hành</label>
-                          {bulkForm.warrantyOption && bulkForm.warrantyOption !== 'Bảo hành hãng' && (
+                          {bulkForm.warrantyOption && !isExternalWarranty(bulkForm.warrantyOption) && (
                             <span className="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle rounded-pill">
                               Kích hoạt khi bán
                             </span>
@@ -1868,16 +1871,19 @@ export default function TrangNhapMayMoc() {
                           <option value="BH phần cứng 9 tháng">BH phần cứng 9 tháng</option>
                           <option value="BH phần cứng 12 tháng">BH phần cứng 12 tháng</option>
                           <option value="Bảo hành hãng">Bảo hành hãng</option>
+                          <option value="Bảo hành FPT">Bảo hành FPT</option>
+                          <option value="Bảo hành TGDD">Bảo hành TGDD</option>
+                          <option value="Bảo hành DMX">Bảo hành DMX</option>
                           <option value="Không BH">Không BH</option>
                           <option value="Khác">Khác (Tự nhập)</option>
                         </select>
                       </div>
 
-                      {bulkForm.warrantyOption === 'Bảo hành hãng' && (
+                      {isExternalWarranty(bulkForm.warrantyOption) && (
                         <div className="col-12 mt-2">
                           <div className="p-3 bg-white rounded-3 border border-primary border-opacity-25 shadow-sm">
                             <label className="form-label fw-bold text-primary mb-2 small">
-                              Ngày kết thúc bảo hành hãng (Không bắt buộc)
+                              Ngày kết thúc {bulkForm.warrantyOption.toLowerCase()} (Không bắt buộc)
                             </label>
                             <input
                               type="date"
@@ -1886,7 +1892,7 @@ export default function TrangNhapMayMoc() {
                               onChange={(e) => handleBulkChange('warrantyExpiry', e.target.value)}
                             />
                             <div className="text-muted mt-2 fst-italic" style={{ fontSize: '0.8rem' }}>
-                              * Có thể để trống và cập nhật sau khi tra cứu được trên trang web của hãng.
+                              * Có thể để trống và cập nhật sau khi tra cứu được trên hệ thống bảo hành tương ứng.
                             </div>
                           </div>
                         </div>
@@ -1913,7 +1919,7 @@ export default function TrangNhapMayMoc() {
                         <div className="col-12 text-muted" style={{ fontSize: '0.8rem' }}>
                           Không bắt buộc, có thể cập nhật sau khi máy đã lưu kho.
                         </div>
-                      ) : bulkForm.warrantyOption !== 'Bảo hành hãng' ? (
+                      ) : !isExternalWarranty(bulkForm.warrantyOption) ? (
                         <div className="col-12 text-muted" style={{ fontSize: '0.8rem' }}>
                           Thời gian bảo hành bắt đầu tính từ ngày xuất bán máy cho khách.
                         </div>

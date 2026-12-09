@@ -209,15 +209,33 @@ public class PriceListController {
         List<PriceListItemDTO> items = new ArrayList<>();
         String platformId = platform.getPlatformId();
 
-        // Gom nhóm theo configId → lấy giá mới nhất (intakeAt lớn nhất)
+        Comparator<ActiveInventory> latestActiveFirst = Comparator
+                .<ActiveInventory, Boolean>comparing(ai -> CycleState.CLOSED.equals(ai.getState()))
+                .thenComparing(
+                        ai -> ai.getUpdatedAt() != null ? ai.getUpdatedAt() : ai.getIntakeAt(),
+                        Comparator.nullsLast(Comparator.reverseOrder())
+                );
+
+        // Gom nhóm theo configId → ưu tiên máy đang còn trong kho (không CLOSED), lấy giá cập nhật/nhập mới nhất
         Map<String, BigDecimal> latestPriceByConfigId = inventories.stream()
                 .filter(ai -> ai.getConfig() != null && ai.getSalePrice() != null
                         && ai.getSalePrice().compareTo(BigDecimal.ZERO) > 0)
-                .sorted(Comparator.comparing(ActiveInventory::getIntakeAt,
-                        Comparator.nullsFirst(Comparator.naturalOrder())).reversed())
+                .sorted(latestActiveFirst)
                 .collect(Collectors.toMap(
                         ai -> ai.getConfig().getConfigId(),
                         ActiveInventory::getSalePrice,
+                        (existing, replacement) -> existing
+                ));
+
+        // Gom nhóm theo configId → lấy thông tin bảo hành mới nhất từ ActiveInventory (kèm hạn bảo hành hãng nếu có)
+        Map<String, String> latestWarrantyByConfigId = inventories.stream()
+                .filter(ai -> ai.getConfig() != null
+                        && ((ai.getWarrantyPeriod() != null && !ai.getWarrantyPeriod().trim().isEmpty())
+                            || ai.getWarrantyExpiry() != null))
+                .sorted(latestActiveFirst)
+                .collect(Collectors.toMap(
+                        ai -> ai.getConfig().getConfigId(),
+                        ai -> formatWarrantyForPriceCard(ai.getWarrantyPeriod(), ai.getWarrantyExpiry()),
                         (existing, replacement) -> existing
                 ));
 
@@ -248,12 +266,13 @@ public class PriceListController {
                         .platformCode(platform.getPlatformCode())
                         .platformName(platform.getDisplayName())
                         .configName(CatalogService.ensureTouchInDisplayName(config))
-                        .cpuCode(variant.getCpuCode())
-                        .gpuCode(variant.getGpuCode())
-                        .ramCode(config.getRamCode())
-                        .ssdCode(config.getSsdCode())
-                        .screenSpec(variant.getScreenSize())
+                        .cpuCode(cleanUnknownValue(variant.getCpuCode()))
+                        .gpuCode(cleanGpuValue(variant.getGpuCode()))
+                        .ramCode(cleanUnknownValue(config.getRamCode()))
+                        .ssdCode(cleanUnknownValue(config.getSsdCode()))
+                        .screenSpec(buildScreenSpec(variant.getScreenSize(), variant.getTouchFlag()))
                         .touchFlag(variant.getTouchFlag())
+                        .warrantyText(latestWarrantyByConfigId.get(config.getConfigId()))
                         .defaultSalePrice(price)
                         .stockTotal(totalCount)
                         .stockReady(readyCount)
@@ -280,18 +299,20 @@ public class PriceListController {
                     long readyCount = readyCountByConfigId.getOrDefault(ai.getConfig().getConfigId(), 0L);
                     long totalCount = totalCountByConfigId.getOrDefault(ai.getConfig().getConfigId(), 0L);
 
+                    VariantV2 v = ai.getConfig().getVariant();
                     PriceListItemDTO dto = PriceListItemDTO.builder()
                             .configId(ai.getConfig().getConfigId())
                             .platformId(platformId)
                             .platformCode(platform.getPlatformCode())
                             .platformName(platform.getDisplayName())
                             .configName(CatalogService.ensureTouchInDisplayName(ai.getConfig()))
-                            .cpuCode(ai.getConfig().getVariant() != null ? ai.getConfig().getVariant().getCpuCode() : null)
-                            .gpuCode(ai.getConfig().getVariant() != null ? ai.getConfig().getVariant().getGpuCode() : null)
-                            .ramCode(ai.getConfig().getRamCode())
-                            .ssdCode(ai.getConfig().getSsdCode())
-                            .screenSpec(ai.getConfig().getVariant() != null ? ai.getConfig().getVariant().getScreenSize() : null)
-                            .touchFlag(ai.getConfig().getVariant() != null ? ai.getConfig().getVariant().getTouchFlag() : null)
+                            .cpuCode(v != null ? cleanUnknownValue(v.getCpuCode()) : null)
+                            .gpuCode(v != null ? cleanGpuValue(v.getGpuCode()) : null)
+                            .ramCode(cleanUnknownValue(ai.getConfig().getRamCode()))
+                            .ssdCode(cleanUnknownValue(ai.getConfig().getSsdCode()))
+                            .screenSpec(v != null ? buildScreenSpec(v.getScreenSize(), v.getTouchFlag()) : null)
+                            .touchFlag(v != null ? v.getTouchFlag() : null)
+                            .warrantyText(latestWarrantyByConfigId.get(ai.getConfig().getConfigId()))
                             .defaultSalePrice(price)
                             .stockTotal(totalCount)
                             .stockReady(readyCount)
@@ -302,19 +323,75 @@ public class PriceListController {
         return items;
     }
 
+    private String cleanUnknownValue(String val) {
+        if (val == null) return "";
+        String t = val.trim();
+        String upper = t.toUpperCase(Locale.ROOT);
+        if (t.isEmpty() || "N/A".equals(upper) || upper.contains("CHƯA RÕ") || upper.contains("CHƯA GHI NHẬN")) {
+            return "";
+        }
+        return t;
+    }
+
+    private String cleanGpuValue(String gpu) {
+        String cleaned = cleanUnknownValue(gpu);
+        if (cleaned.isEmpty() || "ONBOARD".equalsIgnoreCase(cleaned)) {
+            return "";
+        }
+        return cleaned;
+    }
+
+    private String buildScreenSpec(String screenSize, String touchFlag) {
+        String screen = cleanUnknownValue(screenSize);
+        boolean isTouch = "YES".equalsIgnoreCase(touchFlag);
+        if (isTouch) {
+            if (screen.isEmpty()) return "Cảm ứng";
+            String lower = screen.toLowerCase(Locale.ROOT);
+            if (!lower.contains("cảm ứng") && !lower.contains("touch")) {
+                return screen + " (Cảm ứng)";
+            }
+        }
+        return screen;
+    }
+
+    private String formatWarrantyForPriceCard(String warrantyPeriod, java.time.LocalDate warrantyExpiry) {
+        String wp = warrantyPeriod != null ? warrantyPeriod.trim() : "";
+        String expiryStr = warrantyExpiry != null
+                ? warrantyExpiry.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                : null;
+
+        if (wp.isEmpty()) {
+            return expiryStr != null ? "Bảo hành hãng đến " + expiryStr : null;
+        }
+
+        String lower = wp.toLowerCase(Locale.ROOT);
+        if (lower.contains("hãng") && expiryStr != null) {
+            boolean hasDate = wp.matches(".*\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4}.*");
+            return hasDate ? wp : wp + " đến " + expiryStr;
+        }
+
+        if (lower.startsWith("bh ")) {
+            return "Bảo hành " + wp.substring(3).trim();
+        }
+        if (lower.contains("bảo hành") || lower.contains("bao test") || lower.contains("không") || lower.contains("từ chối")) {
+            return wp;
+        }
+        return "Bảo hành phần cứng " + wp.toLowerCase(Locale.ROOT);
+    }
+
     private String formatConfigSummary(PriceListItemDTO dto, String platformName) {
         String name = dto.getConfigName();
         if (name != null && !name.isBlank()) {
             String cleaned = name.trim();
             if (platformName != null && !platformName.isBlank()) {
-                String pattern = "^" + java.util.regex.Pattern.quote(platformName) + "\\s*([·\\-\\–\\/]\\s*)?";
+                String pattern = "^" + java.util.regex.Pattern.quote(platformName) + "\\s*([·\\-\\–\\/\\|]\\s*)?";
                 cleaned = cleaned.replaceAll("(?i)" + pattern, "");
             }
             if (dto.getPlatformCode() != null && !dto.getPlatformCode().isBlank()) {
-                String patternCode = "^" + java.util.regex.Pattern.quote(dto.getPlatformCode()) + "\\s*([·\\-\\–\\/]\\s*)?";
+                String patternCode = "^" + java.util.regex.Pattern.quote(dto.getPlatformCode()) + "\\s*([·\\-\\–\\/\\|]\\s*)?";
                 cleaned = cleaned.replaceAll("(?i)" + patternCode, "");
             }
-            cleaned = cleaned.trim();
+            cleaned = cleaned.replaceAll("^[·\\-\\–\\/\\|\\s]+", "").trim();
             if (!cleaned.isEmpty() && !cleaned.equalsIgnoreCase(platformName)) {
                 return cleaned;
             }

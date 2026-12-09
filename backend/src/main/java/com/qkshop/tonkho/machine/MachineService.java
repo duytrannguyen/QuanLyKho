@@ -1406,7 +1406,7 @@ public class MachineService {
             addValidationToSheet(sheet, 9, new String[]{"Không cảm ứng", "Cảm ứng"});
             addValidationToSheet(sheet, 10, new String[]{"MUA/NHẬP HÀNG", "THU LẠI CỦA KHÁCH", "KHÁCH ĐỔI/TRẢ", "TỒN ĐẦU KỲ"});
             addValidationToSheet(sheet, 11, new String[]{"SẴN SÀNG BÁN", "CẦN KIỂM TRA"});
-            addValidationToSheet(sheet, 14, new String[]{"BH phần cứng 3 tháng", "BH phần cứng 6 tháng", "BH phần cứng 9 tháng", "BH phần cứng 12 tháng", "Bảo hành hãng", "Không BH"});
+            addValidationToSheet(sheet, 14, new String[]{"BH phần cứng 3 tháng", "BH phần cứng 6 tháng", "BH phần cứng 9 tháng", "BH phần cứng 12 tháng", "Bảo hành hãng", "Bảo hành FPT", "Bảo hành TGDD", "Bảo hành DMX", "Không BH"});
 
             workbook.write(out);
             return new org.springframework.core.io.ByteArrayResource(out.toByteArray());

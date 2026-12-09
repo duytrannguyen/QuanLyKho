@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Search, ShieldCheck, AlertCircle, Wrench, X, Eye, Printer, Edit3, Lock } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { apiSuaChua } from '../../api';
@@ -6,6 +6,7 @@ import { useToast } from '../../contexts/notification/NguCanhThongBao';
 import { useAuth } from '../../contexts/NguCanhXacThuc';
 import { formatCurrency, formatDate, getItemExpiryStatus, getIntakeWarrantyMeta } from '../../utils/dinh_dang';
 import { printIntakeTicket, printPaymentInvoice } from '../../utils/inPhieuSuaChua';
+import BoLocNgayVaSapXep, { filterAndSortByDate } from '../../components/common/BoLocNgayVaSapXep';
 
 export default function TrangTraCuuSuaChua() {
   const { showToast } = useToast();
@@ -18,16 +19,26 @@ export default function TrangTraCuuSuaChua() {
   const [isLoading, setIsLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [results, setResults] = useState([]);
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [sortOrder, setSortOrder] = useState('DESC');
   const [selectedOrderDetail, setSelectedOrderDetail] = useState(null);
+
+  const filteredResults = useMemo(() => {
+    const byStatus = statusFilter === 'ALL'
+      ? results
+      : results.filter((r) => (r.status || 'RECEIVED').toUpperCase() === statusFilter);
+    return filterAndSortByDate(byStatus, (r) => r.createdDate || r.createdAt, fromDate, toDate, sortOrder);
+  }, [results, statusFilter, fromDate, toDate, sortOrder]);
 
   const handleSearch = async (e) => {
     e?.preventDefault();
-    if (!keyword.trim()) return;
 
     setIsLoading(true);
     setHasSearched(true);
     try {
-      const res = await apiSuaChua.getOrders({ keyword: keyword.trim() });
+      const res = await apiSuaChua.getOrders({ keyword: keyword.trim() || undefined });
       setResults(res.data?.data || res.data || []);
     } catch (err) {
       showToast(err.userMessage || err.message || 'Lỗi tra cứu dịch vụ sửa chữa', 'danger');
@@ -105,7 +116,7 @@ export default function TrangTraCuuSuaChua() {
                   <button
                     type="submit"
                     className="btn btn-primary btn-lg rounded-pill w-100 d-flex align-items-center justify-content-center fw-medium shadow-sm"
-                    disabled={isLoading || !keyword.trim()}
+                    disabled={isLoading}
                   >
                     {isLoading ? (
                       <span className="spinner-border spinner-border-sm me-2"></span>
@@ -122,14 +133,35 @@ export default function TrangTraCuuSuaChua() {
           {/* Bảng kết quả tìm kiếm dịch vụ */}
           {hasSearched && (
             <div className="mt-4">
-              <div className="d-flex justify-content-between align-items-center mb-3">
+              <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                 <h6 className="fw-bold m-0 text-dark">
-                  Kết quả tìm thấy ({results.length} hóa đơn)
+                  Kết quả tìm thấy ({filteredResults.length} hóa đơn)
                 </h6>
-                <small className="text-muted">Nhấp chuột vào dòng để xem chi tiết đầy đủ của hóa đơn</small>
+                <div className="d-flex flex-wrap align-items-center gap-2">
+                  <select
+                    className="form-select form-select-sm w-auto bg-white"
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    aria-label="Lọc trạng thái phiếu"
+                  >
+                    <option value="ALL">Tất cả trạng thái</option>
+                    <option value="RECEIVED">Tiếp nhận</option>
+                    <option value="IN_REPAIR">Đang sửa</option>
+                    <option value="COMPLETED">Hoàn tất</option>
+                    <option value="CANCELLED">Đã hủy</option>
+                  </select>
+                  <BoLocNgayVaSapXep
+                    fromDate={fromDate}
+                    onFromDateChange={setFromDate}
+                    toDate={toDate}
+                    onToDateChange={setToDate}
+                    sortOrder={sortOrder}
+                    onSortOrderChange={setSortOrder}
+                  />
+                </div>
               </div>
 
-              {results.length > 0 ? (
+              {filteredResults.length > 0 ? (
                 <div className="table-responsive border rounded bg-white">
                   <table className="table table-hover align-middle mb-0">
                     <thead className="table-light text-secondary small text-uppercase fw-semibold">
@@ -143,7 +175,7 @@ export default function TrangTraCuuSuaChua() {
                       </tr>
                     </thead>
                     <tbody>
-                      {results.map((ord, idx) => {
+                      {filteredResults.map((ord, idx) => {
                         const createdDateText = formatDate(ord.createdDate);
 
                         // Đánh giá trạng thái bảo hành tổng hợp của hóa đơn

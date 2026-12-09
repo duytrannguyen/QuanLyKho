@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   ChevronLeft, ChevronRight, Minus, Plus, Trash2, RotateCcw, Eye
 } from 'lucide-react';
@@ -114,7 +114,7 @@ export function EditItemCard({ item, index, isActive, onActivate, onChange, onRe
           </div>
           <div className="col-6 col-md-3">
             <FieldLabel>VGA</FieldLabel>
-            <input type="text" className="form-control form-control-sm" placeholder="Để trống nếu Onboard" value={item.gpuCode || ''} onChange={set('gpuCode')} />
+            <input type="text" className="form-control form-control-sm" placeholder="Intel Iris Xe Graphics" value={item.gpuCode || ''} onChange={set('gpuCode')} />
           </div>
           <div className="col-6 col-md-2">
             <FieldLabel>Trọng lượng</FieldLabel>
@@ -144,6 +144,7 @@ export default function StepChinhSua({ items, pageSize, onChangeItem, onBulkUpda
   const [activeKey, setActiveKey] = useState(items[0]?.uniqueKey ?? null);
   const [bulkWarranty, setBulkWarranty] = useState(DEFAULT_WARRANTY);
   const [bulkQty, setBulkQty] = useState(1);
+  const cardRefs = useRef({});
   const { showToast } = useToast();
 
   useEffect(() => {
@@ -159,6 +160,17 @@ export default function StepChinhSua({ items, pageSize, onChangeItem, onBulkUpda
   const totalPages = Math.ceil(totalPrint / (layout.cols * layout.rows));
   const cardSize = getCardSizeMm(layout);
   const missingPriceCount = items.filter(it => !it.editPrice && !it.originalPrice && (parseInt(it.printQty) || 0) > 0).length;
+
+  // Chuyển máy từ nút Trước / Sau ở cột phải và tự cuộn cột trái tới thẻ tương ứng
+  const handleNavigateCard = (targetIndex) => {
+    const target = items[targetIndex];
+    if (!target) return;
+    setActiveKey(target.uniqueKey);
+    const el = cardRefs.current[target.uniqueKey];
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  };
 
   const applyWarrantyAll = () => {
     if (!bulkWarranty.trim()) {
@@ -180,9 +192,40 @@ export default function StepChinhSua({ items, pageSize, onChangeItem, onBulkUpda
 
   return (
     <div className="card shadow-sm border-0 mb-4">
-      <div className="card-body p-4">
+      {/* Chỉ giới hạn chiều cao & bật thanh cuộn cột trái trên màn hình desktop (>= 992px) */}
+      <style>{`
+        @media (min-width: 992px) {
+          .banggia-left-scroll {
+            max-height: calc(100vh - 250px);
+            min-height: 460px;
+            overflow-y: auto;
+            padding: 2px 10px 4px 2px;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(108, 117, 125, 0.45) transparent;
+          }
+          .banggia-left-scroll::-webkit-scrollbar {
+            width: 6px;
+          }
+          .banggia-left-scroll::-webkit-scrollbar-thumb {
+            background-color: rgba(108, 117, 125, 0.45);
+            border-radius: 999px;
+          }
+          .banggia-left-scroll::-webkit-scrollbar-track {
+            background: transparent;
+          }
+          .banggia-right-pane {
+            position: sticky;
+            top: 16px;
+            max-height: calc(100vh - 120px);
+            overflow-y: auto;
+            scrollbar-width: thin;
+          }
+        }
+      `}</style>
+
+      <div className="card-body p-3 p-md-4">
         {/* Thanh công cụ hàng loạt */}
-        <div className="bg-light border rounded p-3 mb-4">
+        {/* <div className="bg-light border rounded p-3 mb-4">
           <datalist id="banggia-warranty-options">
             {WARRANTY_OPTIONS.map(opt => (
               <option key={opt} value={opt} />
@@ -212,42 +255,74 @@ export default function StepChinhSua({ items, pageSize, onChangeItem, onBulkUpda
               </button>
             </div>
           </div>
-        </div>
+        </div> */}
 
-        <div className="row g-4">
-          {/* Danh sách máy */}
+        <div className="row g-4 align-items-start">
+          {/* Cột trái: Danh sách máy có thanh cuộn riêng */}
           <div className="col-lg-7 col-xl-8">
-            {items.map((item, idx) => (
-              <EditItemCard
-                key={item.uniqueKey}
-                item={item}
-                index={idx}
-                isActive={item.uniqueKey === activeItem?.uniqueKey}
-                onActivate={setActiveKey}
-                onChange={onChangeItem}
-                onRemove={onRemove}
-              />
-            ))}
+            <div className="d-flex justify-content-between align-items-center mb-2 px-1">
+              <span className="small fw-semibold text-secondary">
+                Danh sách chỉnh sửa ({items.length} máy)
+              </span>
+              <span className="small text-muted d-none d-lg-inline">
+                Đang xem trước: <strong className="text-primary">#{activeIndex + 1}</strong>
+              </span>
+            </div>
+
+            <div className="banggia-left-scroll">
+              {items.map((item, idx) => (
+                <div
+                  key={item.uniqueKey}
+                  ref={(el) => {
+                    if (el) cardRefs.current[item.uniqueKey] = el;
+                    else delete cardRefs.current[item.uniqueKey];
+                  }}
+                >
+                  <EditItemCard
+                    item={item}
+                    index={idx}
+                    isActive={item.uniqueKey === activeItem?.uniqueKey}
+                    onActivate={setActiveKey}
+                    onChange={onChangeItem}
+                    onRemove={onRemove}
+                  />
+                </div>
+              ))}
+            </div>
           </div>
 
-          {/* Xem trước trực tiếp */}
+          {/* Cột phải: Xem trước trực tiếp luôn hiển thị cố định song song */}
           <div className="col-lg-5 col-xl-4">
-            <div style={{ position: 'sticky', top: 16 }}>
+            <div className="banggia-right-pane">
               <div className="card border">
                 <div className="card-header bg-white d-flex justify-content-between align-items-center">
-                  <span className="fw-bold small d-flex align-items-center gap-1"><Eye size={15} /> Xem trước thẻ #{activeIndex + 1}</span>
+                  <span className="fw-bold small d-flex align-items-center gap-1">
+                    <Eye size={15} /> Xem trước thẻ #{activeIndex + 1}/{items.length}
+                  </span>
                   <div className="btn-group btn-group-sm">
-                    <button type="button" className="btn btn-outline-secondary" disabled={activeIndex <= 0} onClick={() => setActiveKey(items[activeIndex - 1].uniqueKey)} title="Máy trước">
+                    <button
+                      type="button"
+                      className="btn btn-outline-secondary"
+                      disabled={activeIndex <= 0}
+                      onClick={() => handleNavigateCard(activeIndex - 1)}
+                      title="Máy trước"
+                    >
                       <ChevronLeft size={14} />
                     </button>
-                    <button type="button" className="btn btn-outline-secondary" disabled={activeIndex >= items.length - 1} onClick={() => setActiveKey(items[activeIndex + 1].uniqueKey)} title="Máy sau">
+                    <button
+                      type="button"
+                      className="btn btn-outline-secondary"
+                      disabled={activeIndex >= items.length - 1}
+                      onClick={() => handleNavigateCard(activeIndex + 1)}
+                      title="Máy sau"
+                    >
                       <ChevronRight size={14} />
                     </button>
                   </div>
                 </div>
-                <div className="card-body d-flex justify-content-center bg-body-tertiary py-3">
+                <div className="card-body d-flex justify-content-center bg-body-tertiary py-3 overflow-x-auto">
                   {activeItem && (
-                    <div style={{ width: `${cardSize.w}mm`, height: `${cardSize.h}mm`, boxShadow: '0 2px 10px rgba(0,0,0,.12)' }}>
+                    <div style={{ width: `${cardSize.w}mm`, height: `${cardSize.h}mm`, flexShrink: 0, boxShadow: '0 2px 10px rgba(0,0,0,.12)' }}>
                       <PriceCard item={activeItem} />
                     </div>
                   )}
@@ -278,10 +353,9 @@ export default function StepChinhSua({ items, pageSize, onChangeItem, onBulkUpda
         </button>
         <span className="text-secondary d-none d-md-inline">Tổng in: <b className="text-primary">{totalPrint}</b> thẻ từ {items.length} máy</span>
         <button type="button" className="btn btn-primary d-flex align-items-center gap-2 px-4" disabled={totalPrint === 0} onClick={onNext}>
-          Xem trước & In <ChevronRight size={16} />
+          Xem trước &amp; In <ChevronRight size={16} />
         </button>
       </div>
     </div>
   );
 }
-

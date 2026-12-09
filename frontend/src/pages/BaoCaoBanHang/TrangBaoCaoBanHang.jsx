@@ -119,14 +119,20 @@ export default function TrangBaoCaoBanHang() {
 
   const channelCardsData = useMemo(() => {
     if (!kpis) return [];
-    return [
-      { id: 'tiktok', name: 'TikTok', revenue: kpis.tiktokRevenue?.current || 0, trend: kpis.tiktokRevenue, color: BRAND_CHANNEL_COLORS['TikTok'] },
-      { id: 'zalo', name: 'Zalo', revenue: kpis.zaloRevenue?.current || 0, trend: kpis.zaloRevenue, color: BRAND_CHANNEL_COLORS['Zalo'] },
-      { id: 'facebook', name: 'Facebook', revenue: kpis.facebookRevenue?.current || 0, trend: kpis.facebookRevenue, color: BRAND_CHANNEL_COLORS['Facebook'] },
-      { id: 'google', name: 'Google', revenue: kpis.googleRevenue?.current || 0, trend: kpis.googleRevenue, color: BRAND_CHANNEL_COLORS['Google'] },
-      { id: 'referral', name: 'Giới thiệu', revenue: kpis.referralRevenue?.current || 0, trend: kpis.referralRevenue, color: BRAND_CHANNEL_COLORS['Người quen giới thiệu'] }
+    const list = [
+      { id: 'tiktok', name: 'TikTok', orders: kpis.tiktokOrders?.current || 0, revenue: kpis.tiktokRevenue?.current || 0, trend: kpis.tiktokOrders || kpis.tiktokRevenue, color: BRAND_CHANNEL_COLORS['TikTok'] },
+      { id: 'zalo', name: 'Zalo', orders: kpis.zaloOrders?.current || 0, revenue: kpis.zaloRevenue?.current || 0, trend: kpis.zaloOrders || kpis.zaloRevenue, color: BRAND_CHANNEL_COLORS['Zalo'] },
+      { id: 'facebook', name: 'Facebook', orders: kpis.facebookOrders?.current || 0, revenue: kpis.facebookRevenue?.current || 0, trend: kpis.facebookOrders || kpis.facebookRevenue, color: BRAND_CHANNEL_COLORS['Facebook'] },
+      { id: 'google', name: 'Google', orders: kpis.googleOrders?.current || 0, revenue: kpis.googleRevenue?.current || 0, trend: kpis.googleOrders || kpis.googleRevenue, color: BRAND_CHANNEL_COLORS['Google'] },
+      { id: 'referral', name: 'Giới thiệu', orders: kpis.referralOrders?.current || 0, revenue: kpis.referralRevenue?.current || 0, trend: kpis.referralOrders || kpis.referralRevenue, color: BRAND_CHANNEL_COLORS['Người quen giới thiệu'] }
     ];
+    return list.sort((a, b) => b.orders - a.orders);
   }, [kpis]);
+
+  const totalChannelOrders = useMemo(
+    () => (data?.revenueBySource || []).reduce((sum, s) => sum + (Number(s.orderCount) || 0), 0),
+    [data]
+  );
 
   return (
     <div className="container-fluid px-2 px-sm-3 px-xl-4 py-3 py-md-4 bg-body-tertiary min-vh-100">
@@ -356,7 +362,7 @@ export default function TrangBaoCaoBanHang() {
 
             <div className="row g-3">
               {/* 1. Máy móc */}
-              <div className="col-12 col-lg-4">
+              <div className="col-12 col-md-6 col-xl-3">
                 <div className="card category-card category-card-machine border-0 h-100 p-4 hover-lift-card">
                   <div className="d-flex justify-content-between align-items-start mb-3">
                     <div className="d-flex align-items-center gap-2">
@@ -401,7 +407,7 @@ export default function TrangBaoCaoBanHang() {
               </div>
 
               {/* 2. Phụ kiện */}
-              <div className="col-12 col-lg-4">
+              <div className="col-12 col-md-6 col-xl-3">
                 <div className="card category-card category-card-accessory border-0 h-100 p-4 hover-lift-card">
                   <div className="d-flex justify-content-between align-items-start mb-3">
                     <div className="d-flex align-items-center gap-2">
@@ -445,8 +451,53 @@ export default function TrangBaoCaoBanHang() {
                 </div>
               </div>
 
-              {/* 3. Dịch vụ sửa chữa */}
-              <div className="col-12 col-lg-4">
+              {/* 3. Linh kiện */}
+              <div className="col-12 col-md-6 col-xl-3">
+                <div className="card category-card border-0 h-100 p-4 hover-lift-card">
+                  <div className="d-flex justify-content-between align-items-start mb-3">
+                    <div className="d-flex align-items-center gap-2">
+                      <div className="rounded-circle p-2 bg-info bg-opacity-10 text-info d-flex align-items-center justify-content-center">
+                        <Layers size={18} />
+                      </div>
+                      <div>
+                        <div className="fw-bold text-dark fs-6">Linh Kiện Lẻ</div>
+                        <span className="text-muted small">Phân hệ Kho Linh Kiện</span>
+                      </div>
+                    </div>
+                    <span className="badge bg-info-subtle text-info-emphasis border border-info-subtle rounded-pill px-2 py-1 fw-bold">
+                      {formatSharePct(kpis?.partRevenue?.current, totalRevenue)}
+                    </span>
+                  </div>
+
+                  <h3 className="fw-bold text-dark fs-3 mb-2">
+                    {dinhDangTien(kpis?.partRevenue?.current || 0)}
+                  </h3>
+
+                  <div className="progress mb-3 bg-light" style={{ height: 6 }}>
+                    <div
+                      className="progress-bar bg-info rounded-pill"
+                      style={{ width: `${Math.min((((kpis?.partRevenue?.current || 0) / totalRevenue) * 100), 100)}%` }}
+                    ></div>
+                  </div>
+
+                  <div className="d-flex justify-content-between align-items-center mb-3">
+                    <span className="text-muted small fw-semibold">
+                      Sản lượng: <strong className="text-dark">{(kpis?.partOrders?.current || 0).toLocaleString('vi-VN')}</strong> đơn
+                    </span>
+                    {renderTrendBadge(kpis?.partRevenue)}
+                  </div>
+
+                  <div className="mt-auto pt-3 border-top border-light-subtle text-muted" style={{ fontSize: '0.8rem', lineHeight: '1.4' }}>
+                    <div className="d-flex align-items-start gap-1">
+                      <Info size={14} className="text-info flex-shrink-0 mt-1" />
+                      <span>RAM, SSD, màn hình, pin... bán lẻ hoàn tất (không tính đơn hoàn trả).</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* 4. Dịch vụ sửa chữa */}
+              <div className="col-12 col-md-6 col-xl-3">
                 <div className="card category-card category-card-repair border-0 h-100 p-4 hover-lift-card">
                   <div className="d-flex justify-content-between align-items-start mb-3">
                     <div className="d-flex align-items-center gap-2">
@@ -494,7 +545,7 @@ export default function TrangBaoCaoBanHang() {
             <div className="d-flex align-items-center gap-2 px-3 py-2 mt-3 rounded-3 bg-white border border-light-subtle text-muted small shadow-xs">
               <Info size={16} className="text-primary flex-shrink-0" />
               <div className="flex-grow-1" style={{ fontSize: '0.825rem' }}>
-                <span className="fw-bold text-dark">Quy tắc ghi nhận:</span> Doanh thu thuần (Net) = <strong>Máy Móc + Phụ Kiện + Dịch Vụ Sửa Chữa</strong>. <em>Ghi chú phụ kiện:</em> Phụ kiện gồm 2 loại: <strong>Quà tặng mặc định (0đ)</strong> không tính doanh thu; chỉ <strong>phụ kiện bán kèm ngoài mặc định (tính phí)</strong> hoặc <strong>bán lẻ</strong> mới được tính vào doanh thu phụ kiện.
+                <span className="fw-bold text-dark">Quy tắc ghi nhận:</span> Doanh thu thuần (Net) = <strong>Máy Móc + Phụ Kiện + Linh Kiện + Dịch Vụ Sửa Chữa</strong>. <em>Ghi chú:</em> Sửa chữa chỉ tính doanh thu khi phiếu ở trạng thái <strong>Hoàn tất</strong>; phụ kiện quà tặng (0đ) không tính doanh thu.
               </div>
             </div>
           </div>
@@ -510,12 +561,13 @@ export default function TrangBaoCaoBanHang() {
                   Hiệu Suất Theo Kênh Bán Hàng
                 </h6>
               </div>
-              <span className="text-muted small" style={{ fontSize: '0.78rem' }}>5 kênh chốt đơn chính</span>
+              <span className="text-muted small" style={{ fontSize: '0.78rem' }}>5 kênh chốt đơn chính (tính theo số đơn hàng)</span>
             </div>
 
             <div className="row g-2">
               {channelCardsData.map((c) => {
-                const pct = totalRevenue > 0 ? (c.revenue / totalRevenue) * 100 : 0;
+                const denom = totalChannelOrders > 0 ? totalChannelOrders : 1;
+                const pct = totalChannelOrders > 0 ? (c.orders / denom) * 100 : 0;
                 return (
                   <div key={c.id} className="col-12 col-sm-6 col-xl flex-fill">
                     <div className="channel-pill-card h-100 d-flex flex-column justify-content-between">
@@ -526,13 +578,14 @@ export default function TrangBaoCaoBanHang() {
                         </div>
                         <span className="fw-bold text-muted small">{pct.toFixed(1)}%</span>
                       </div>
-                      <div className="fw-bold text-dark fs-6 my-1">
-                        {dinhDangTien(c.revenue)}
+                      <div className="fw-bold text-dark fs-5 my-1">
+                        {c.orders.toLocaleString('vi-VN')} <span className="fs-6 fw-normal text-muted">đơn</span>
                       </div>
                       <div className="progress bg-light my-1" style={{ height: 4 }}>
                         <div className="progress-bar rounded-pill" style={{ width: `${Math.min(pct, 100)}%`, backgroundColor: c.color.main }}></div>
                       </div>
-                      <div className="text-end mt-1">
+                      <div className="d-flex justify-content-between align-items-center mt-1 gap-1">
+                        <span className="text-muted" style={{ fontSize: '0.72rem' }}>{dinhDangTien(c.revenue)}</span>
                         {renderTrendBadge(c.trend)}
                       </div>
                     </div>

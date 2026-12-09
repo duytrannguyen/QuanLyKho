@@ -5,12 +5,16 @@ import { apiPhuKien } from '../../api';
 import { formatDate, formatMoney } from '../../utils/dinh_dang';
 import PhanTrang from '../../components/common/PhanTrang';
 import BangLoading from '../../components/common/BangLoading';
+import BoLocNgayVaSapXep, { filterAndSortByDate } from '../../components/common/BoLocNgayVaSapXep';
 
 export default function TrangLichSuBanPhuKien() {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterAction, setFilterAction] = useState('SELL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [sortOrder, setSortOrder] = useState('DESC');
   
   // State phân trang
   const [currentPage, setCurrentPage] = useState(1);
@@ -41,7 +45,7 @@ export default function TrangLichSuBanPhuKien() {
 
   // Tối ưu hóa bộ lọc với useMemo
   const filteredHistory = useMemo(() => {
-    return history
+    const matched = history
       .filter(item => item.action === filterAction)
       .filter(item => {
         const query = searchQuery.toLowerCase();
@@ -52,7 +56,8 @@ export default function TrangLichSuBanPhuKien() {
           (item.customerPhone || '').toLowerCase().includes(query)
         );
       });
-  }, [history, filterAction, searchQuery]);
+    return filterAndSortByDate(matched, (item) => item.createdAt, fromDate, toDate, sortOrder);
+  }, [history, filterAction, searchQuery, fromDate, toDate, sortOrder]);
 
   // Logic Phân trang
   const totalPages = Math.ceil(filteredHistory.length / itemsPerPage);
@@ -64,7 +69,7 @@ export default function TrangLichSuBanPhuKien() {
   // Tự động quay về trang 1 khi thay đổi bộ lọc hoặc số dòng/trang
   useEffect(() => {
     setCurrentPage(1);
-  }, [filterAction, searchQuery, itemsPerPage]);
+  }, [filterAction, searchQuery, fromDate, toDate, sortOrder, itemsPerPage]);
 
   // Số lượng cột để hiển thị dòng Loading/Trống cho chuẩn
   const colSpanCount = filterAction === 'SELL' ? 9 : 8;
@@ -127,6 +132,17 @@ export default function TrangLichSuBanPhuKien() {
                   />
                 )}
               </div>
+            </div>
+
+            <div className="col-12 pt-2 border-top">
+              <BoLocNgayVaSapXep
+                fromDate={fromDate}
+                onFromDateChange={setFromDate}
+                toDate={toDate}
+                onToDateChange={setToDate}
+                sortOrder={sortOrder}
+                onSortOrderChange={setSortOrder}
+              />
             </div>
           </div>
         </div>

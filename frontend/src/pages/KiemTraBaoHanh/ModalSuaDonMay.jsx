@@ -26,7 +26,12 @@ export default function ModalSuaDonMay({ order, onClose, onSuccess }) {
   const [isSaving, setIsSaving] = useState(false);
 
   const isCompanyWarranty = Boolean(
-    warrantyPeriod && (warrantyPeriod.toLowerCase().includes('hãng') || warrantyPeriod.toLowerCase().includes('hang'))
+    warrantyPeriod &&
+      (warrantyPeriod.toLowerCase().includes('hãng') ||
+        warrantyPeriod.toLowerCase().includes('hang') ||
+        warrantyPeriod.toLowerCase().includes('fpt') ||
+        warrantyPeriod.toLowerCase().includes('tgdd') ||
+        warrantyPeriod.toLowerCase().includes('dmx'))
   );
 
   const calculateExpiry = (period, ship, deliv, dDate) => {

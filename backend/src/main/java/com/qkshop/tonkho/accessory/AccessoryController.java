@@ -127,6 +127,18 @@ public class AccessoryController {
         return ResponseEntity.ok(ApiResponse.okWithMessage("Chi tiết đơn phụ kiện", order));
     }
 
+    @PostMapping("/orders/{id}/return")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('ORDER_RETURN') or hasAuthority('SALE_ACCESSORY')")
+    public ResponseEntity<ApiResponse<AccessoryOrder>> returnOrder(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, Object> payload,
+            org.springframework.security.core.Authentication auth) {
+        String reason = payload != null && payload.get("reason") != null ? payload.get("reason").toString() : null;
+        String username = auth != null ? auth.getName() : "SYSTEM";
+        AccessoryOrder returned = accessoryService.returnAccessoryOrder(id, reason, username);
+        return ResponseEntity.ok(ApiResponse.okWithMessage("Hoàn trả đơn phụ kiện thành công", returned));
+    }
+
     @PostMapping("/submit")
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('IMPORT_ACCESSORY')")
     public ResponseEntity<ApiResponse<Accessory>> submitAccessory(@RequestBody Map<String, Object> payload) {

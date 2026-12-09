@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { Search, ShieldCheck, AlertCircle, FileText, XCircle, X, Laptop, ShoppingBag, Wrench, Info, CheckCircle2, Edit3, Truck, Clock, Calendar, Lock } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { Search, ShieldCheck, AlertCircle, FileText, XCircle, X, Laptop, ShoppingBag, Wrench, Cpu, Info, CheckCircle2, Edit3, Truck, Clock, Calendar, Lock, Printer } from 'lucide-react';
+import { inPhieuBanLinhKien } from '../BanLinhKien/utils/inPhieuBanLinhKien';
 import { apiBaoHanh } from '../../api';
 import { useToast } from '../../contexts/notification/NguCanhThongBao';
 import { useAuth } from '../../contexts/NguCanhXacThuc';
@@ -12,6 +13,7 @@ import ModalChiTietSuaChua from './ModalChiTietSuaChua';
 import ModalChiTietPhuKien from './ModalChiTietPhuKien';
 import ModalHoanTraMay from './ModalHoanTraMay';
 import { getCleanWarrantyType, formatCurrency, formatDate, getTodayDateString, getItemExpiryStatus, parseCurrency, getIntakeWarrantyMeta } from '../../utils/dinh_dang';
+import BoLocNgayVaSapXep, { filterAndSortByDate } from '../../components/common/BoLocNgayVaSapXep';
 
 export default function TrangKiemTraBaoHanh() {
   const { showToast, confirm } = useToast();
@@ -28,6 +30,7 @@ export default function TrangKiemTraBaoHanh() {
   // Dữ liệu tra cứu hợp nhất
   const [machines, setMachines] = useState([]);
   const [accessories, setAccessories] = useState([]);
+  const [parts, setParts] = useState([]);
   const [repairs, setRepairs] = useState([]);
 
   // Phân loại tìm kiếm: 'MACHINES' | 'ACCESSORIES' | 'REPAIRS' (chỉ tìm trong danh mục đang chọn)
@@ -35,6 +38,9 @@ export default function TrangKiemTraBaoHanh() {
 
   // Active Tab hiển thị kết quả: 'MACHINES' | 'ACCESSORIES' | 'REPAIRS'
   const [activeTab, setActiveTab] = useState('MACHINES');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [sortOrder, setSortOrder] = useState('DESC');
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [selectedRepairOrder, setSelectedRepairOrder] = useState(null);
   const [selectedAccessoryOrder, setSelectedAccessoryOrder] = useState(null);
@@ -166,17 +172,20 @@ export default function TrangKiemTraBaoHanh() {
           setMachines([]);
         }
         setAccessories([]);
+        setParts([]);
         setRepairs([]);
         setActiveTab(searchCategory);
       } else {
         const m = data.machines || [];
         const a = data.accessories || [];
+        const p = data.parts || [];
         const r = data.repairs || [];
 
         // Chỉ lưu và hiển thị đúng danh mục người dùng đã chọn
         if (searchCategory === 'MACHINES') {
           setMachines(m);
           setAccessories([]);
+          setParts([]);
           setRepairs([]);
           setActiveTab('MACHINES');
           if (selectedOrder) {
@@ -186,15 +195,23 @@ export default function TrangKiemTraBaoHanh() {
         } else if (searchCategory === 'ACCESSORIES') {
           setMachines([]);
           setAccessories(a);
+          setParts([]);
           setRepairs([]);
           setActiveTab('ACCESSORIES');
           if (selectedAccessoryOrder) {
             const updated = a.find(item => item.id === selectedAccessoryOrder.id);
             if (updated) setSelectedAccessoryOrder(updated);
           }
+        } else if (searchCategory === 'PARTS') {
+          setMachines([]);
+          setAccessories([]);
+          setParts(p);
+          setRepairs([]);
+          setActiveTab('PARTS');
         } else if (searchCategory === 'REPAIRS') {
           setMachines([]);
           setAccessories([]);
+          setParts([]);
           setRepairs(r);
           setActiveTab('REPAIRS');
           if (selectedRepairOrder) {
@@ -208,6 +225,7 @@ export default function TrangKiemTraBaoHanh() {
       showToast(err.userMessage || err.message || 'Lỗi khi tra cứu bảo hành', 'danger');
       setMachines([]);
       setAccessories([]);
+      setParts([]);
       setRepairs([]);
     } finally {
       setIsLoading(false);
@@ -218,6 +236,7 @@ export default function TrangKiemTraBaoHanh() {
     setKeyword('');
     setMachines([]);
     setAccessories([]);
+    setParts([]);
     setRepairs([]);
     setHasSearched(false);
     setSelectedOrder(null);
@@ -379,7 +398,24 @@ export default function TrangKiemTraBaoHanh() {
     };
   };
 
-  const totalResults = machines.length + accessories.length + repairs.length;
+  const filteredMachines = useMemo(
+    () => filterAndSortByDate(machines, (m) => m.saleDate || m.closedAt || m.createdAt, fromDate, toDate, sortOrder),
+    [machines, fromDate, toDate, sortOrder]
+  );
+  const filteredAccessories = useMemo(
+    () => filterAndSortByDate(accessories, (a) => a.saleDate || a.createdAt, fromDate, toDate, sortOrder),
+    [accessories, fromDate, toDate, sortOrder]
+  );
+  const filteredParts = useMemo(
+    () => filterAndSortByDate(parts, (p) => p.saleDate || p.createdAt, fromDate, toDate, sortOrder),
+    [parts, fromDate, toDate, sortOrder]
+  );
+  const filteredRepairs = useMemo(
+    () => filterAndSortByDate(repairs, (r) => r.createdDate || r.createdAt, fromDate, toDate, sortOrder),
+    [repairs, fromDate, toDate, sortOrder]
+  );
+
+  const totalResults = filteredMachines.length + filteredAccessories.length + filteredParts.length + filteredRepairs.length;
 
   return (
     <div className="container-fluid py-4 bg-light min-vh-100 d-flex flex-column gap-4">
@@ -392,7 +428,7 @@ export default function TrangKiemTraBaoHanh() {
             </div>
             <div>
               Tra Cứu Bảo Hành & Đơn Hàng
-              <div className="text-secondary fw-normal fs-6 mt-1">Đồng bộ tra cứu Máy tính, Phụ kiện và Dịch vụ sửa chữa</div>
+              <div className="text-secondary fw-normal fs-6 mt-1">Đồng bộ tra cứu Máy tính, Phụ kiện, Linh kiện và Dịch vụ sửa chữa</div>
             </div>
           </h2>
         </div>
@@ -418,6 +454,7 @@ export default function TrangKiemTraBaoHanh() {
                     setSearchCategory('MACHINES');
                     setActiveTab('MACHINES');
                     setAccessories([]);
+                    setParts([]);
                     setRepairs([]);
                   }}
                 >
@@ -435,11 +472,30 @@ export default function TrangKiemTraBaoHanh() {
                     setSearchCategory('ACCESSORIES');
                     setActiveTab('ACCESSORIES');
                     setMachines([]);
+                    setParts([]);
                     setRepairs([]);
                   }}
                 >
                   <ShoppingBag size={18} />
                   <span>Phụ kiện {hasSearched && searchCategory === 'ACCESSORIES' ? `(${accessories.length})` : '(Lẻ)'}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`btn rounded-pill px-4 py-2 fw-semibold d-flex align-items-center gap-2 transition-all ${
+                    searchCategory === 'PARTS'
+                      ? 'btn-primary shadow-sm'
+                      : 'btn-light text-secondary border'
+                  }`}
+                  onClick={() => {
+                    setSearchCategory('PARTS');
+                    setActiveTab('PARTS');
+                    setMachines([]);
+                    setAccessories([]);
+                    setRepairs([]);
+                  }}
+                >
+                  <Cpu size={18} />
+                  <span>Linh kiện {hasSearched && searchCategory === 'PARTS' ? `(${parts.length})` : '(Lẻ)'}</span>
                 </button>
                 <button
                   type="button"
@@ -453,6 +509,7 @@ export default function TrangKiemTraBaoHanh() {
                     setActiveTab('REPAIRS');
                     setMachines([]);
                     setAccessories([]);
+                    setParts([]);
                   }}
                 >
                   <Wrench size={18} />
@@ -473,6 +530,8 @@ export default function TrangKiemTraBaoHanh() {
                         ? 'Nhập Serial máy, SĐT khách hàng, Tên model laptop...'
                         : searchCategory === 'ACCESSORIES'
                         ? 'Nhập SĐT khách hàng, Tên phụ kiện, Mã đơn hàng...'
+                        : searchCategory === 'PARTS'
+                        ? 'Nhập SĐT khách hàng, Mã đơn LK..., Tên linh kiện, Serial tem...'
                         : searchCategory === 'REPAIRS'
                         ? 'Nhập SĐT khách hàng, Mã phiếu sửa chữa, Model máy...'
                         : 'Nhập SĐT khách hàng, Số Serial, Tên khách hoặc Mã đơn...'
@@ -542,12 +601,28 @@ export default function TrangKiemTraBaoHanh() {
                   <span>Danh mục: Phụ kiện ({accessories.length})</span>
                 </div>
               )}
+              {searchCategory === 'PARTS' && (
+                <div className="badge bg-primary bg-opacity-10 text-primary fs-6 px-3 py-2 rounded-pill d-flex align-items-center gap-2">
+                  <Cpu size={18} />
+                  <span>Danh mục: Linh kiện ({parts.length})</span>
+                </div>
+              )}
               {searchCategory === 'REPAIRS' && (
                 <div className="badge bg-primary bg-opacity-10 text-primary fs-6 px-3 py-2 rounded-pill d-flex align-items-center gap-2">
                   <Wrench size={18} />
-                  <span>Danh mục: Dịch vụ sửa chữa ({repairs.length})</span>
+                  <span>Danh mục: Dịch vụ sửa chữa ({filteredRepairs.length})</span>
                 </div>
               )}
+            </div>
+            <div className="w-100 pt-2 border-top">
+              <BoLocNgayVaSapXep
+                fromDate={fromDate}
+                onFromDateChange={setFromDate}
+                toDate={toDate}
+                onToDateChange={setToDate}
+                sortOrder={sortOrder}
+                onSortOrderChange={setSortOrder}
+              />
             </div>
           </div>
 
@@ -572,7 +647,7 @@ export default function TrangKiemTraBaoHanh() {
               <>
                 {/* TAB 1: MÁY MUA TẠI SHOP */}
                 {activeTab === 'MACHINES' && (
-                  machines.length > 0 ? (
+                  filteredMachines.length > 0 ? (
                     <div className="table-responsive">
                       <table className="table table-hover align-middle mb-0 bg-white">
                         <thead className="table-light text-secondary small text-uppercase fw-semibold">
@@ -588,7 +663,7 @@ export default function TrangKiemTraBaoHanh() {
                           </tr>
                         </thead>
                         <tbody>
-                          {machines.map((item, index) => {
+                          {filteredMachines.map((item, index) => {
                             const statusInfo = getWarrantyStatus(item.saleDate, item.warrantyPeriod, item.isVoided, item.warrantyExpiry, item.isInStock, item.isShipping, item.isDelivered, item.deliveryDate, item.closeType, item.warrantyCancelled);
                             const StatusIcon = statusInfo.icon;
                             const isReturnedMachine = item.isVoided || item.closeType === 'CUSTOMER_RETURN' || item.warrantyCancelled;
@@ -723,7 +798,7 @@ export default function TrangKiemTraBaoHanh() {
 
                 {/* TAB 2: PHỤ KIỆN ĐÃ MUA */}
                 {activeTab === 'ACCESSORIES' && (
-                  accessories.length > 0 ? (
+                  filteredAccessories.length > 0 ? (
                     <div className="table-responsive">
                       <table className="table table-hover align-middle mb-0 bg-white">
                         <thead className="table-light text-secondary small text-uppercase fw-semibold">
@@ -737,7 +812,7 @@ export default function TrangKiemTraBaoHanh() {
                           </tr>
                         </thead>
                         <tbody>
-                          {accessories.map((ord, idx) => {
+                          {filteredAccessories.map((ord, idx) => {
                             const saleDateText = formatDate(ord.saleDate);
                             const now = new Date();
                             const hasValidWarranty = ord.items?.some(it => {
@@ -845,7 +920,7 @@ export default function TrangKiemTraBaoHanh() {
 
                 {/* TAB 3: DỊCH VỤ SỬA CHỮA */}
                 {activeTab === 'REPAIRS' && (
-                  repairs.length > 0 ? (
+                  filteredRepairs.length > 0 ? (
                     <div className="table-responsive">
                       <table className="table table-hover align-middle mb-0 bg-white">
                         <thead className="table-light text-secondary small text-uppercase fw-semibold">
@@ -859,7 +934,7 @@ export default function TrangKiemTraBaoHanh() {
                           </tr>
                         </thead>
                         <tbody>
-                          {repairs.map((ord, idx) => {
+                          {filteredRepairs.map((ord, idx) => {
                             const createdDateText = formatDate(ord.createdDate);
                             const now = new Date();
                             const hasValidWarranty = ord.items?.some(it => {
@@ -982,6 +1057,92 @@ export default function TrangKiemTraBaoHanh() {
                     </div>
                   ) : (
                     <div className="p-5 text-center text-muted">Không có dịch vụ sửa chữa nào khớp với từ khóa tìm kiếm.</div>
+                  )
+                )}
+                {/* TAB 4: LINH KIỆN BÁN LẺ */}
+                {activeTab === 'PARTS' && (
+                  filteredParts.length > 0 ? (
+                    <div className="table-responsive">
+                      <table className="table table-hover align-middle mb-0 bg-white">
+                        <thead className="table-light text-secondary small text-uppercase fw-semibold">
+                          <tr>
+                            <th className="ps-3 py-3">Mã đơn &amp; Ngày bán</th>
+                            <th className="py-3">Khách hàng</th>
+                            <th className="py-3">Linh kiện &amp; Bảo hành</th>
+                            <th className="py-3 text-end">Thực thu</th>
+                            <th className="py-3 text-center">Trạng thái</th>
+                            <th className="py-3 text-end pe-3">Thao tác</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredParts.map((ord, idx) => {
+                            const isReturned = (ord.status || '').toUpperCase() === 'RETURNED';
+                            const isPendingShip = (ord.status || '').toUpperCase() === 'PENDING_SHIPPING' || (ord.isShipping && !ord.isDelivered);
+                            return (
+                              <tr key={ord.id || idx}>
+                                <td className="ps-3 py-3">
+                                  <div className="fw-bold text-primary">#{ord.orderCode}</div>
+                                  <div className="small text-muted">{formatDate(ord.saleDate)}</div>
+                                </td>
+                                <td className="py-3">
+                                  <div className="fw-semibold text-dark">{ord.customerName}</div>
+                                  <div className="small text-muted">{ord.customerPhone}</div>
+                                  {ord.targetDevice && <div className="small text-info-emphasis">Máy: {ord.targetDevice}</div>}
+                                </td>
+                                <td className="py-3">
+                                  <div className="d-flex flex-column gap-1">
+                                    {(ord.items || []).map((it, iIdx) => {
+                                      const expInfo = it.warrantyExpiry ? getItemExpiryStatus(it.warrantyExpiry) : null;
+                                      return (
+                                        <div key={iIdx} className="small">
+                                          <strong className="text-dark">{it.partName}</strong>{' '}
+                                          <span className="text-muted">(x{it.quantity})</span>
+                                          {it.serialNumber && (
+                                            <span className="badge bg-info-subtle text-info-emphasis ms-1">SN: {it.serialNumber}</span>
+                                          )}
+                                          <span className="ms-2 badge bg-light text-dark border">
+                                            {it.warrantyPeriod || 'Không BH'}
+                                            {it.warrantyExpiry ? ` • Hết: ${formatDate(it.warrantyExpiry)}` : ''}
+                                          </span>
+                                          {expInfo && (
+                                            <span className={`ms-1 badge ${expInfo.isExpired ? 'bg-danger-subtle text-danger' : 'bg-success-subtle text-success'}`}>
+                                              {expInfo.isExpired ? 'Hết hạn' : 'Còn BH'}
+                                            </span>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </td>
+                                <td className="py-3 text-end fw-bold text-danger">
+                                  {formatCurrency(ord.finalAmount ?? ord.totalAmount ?? 0)} đ
+                                </td>
+                                <td className="py-3 text-center">
+                                  {isReturned ? (
+                                    <span className="badge bg-danger-subtle text-danger rounded-pill px-2 py-1">Đã hoàn trả</span>
+                                  ) : isPendingShip ? (
+                                    <span className="badge bg-warning-subtle text-warning-emphasis rounded-pill px-2 py-1">Chờ giao (Ship)</span>
+                                  ) : (
+                                    <span className="badge bg-success-subtle text-success rounded-pill px-2 py-1">Hoàn tất</span>
+                                  )}
+                                </td>
+                                <td className="py-3 text-end pe-3">
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1"
+                                    onClick={() => inPhieuBanLinhKien(ord)}
+                                  >
+                                    <Printer size={14} /> In phiếu
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="p-5 text-center text-muted">Không có đơn bán linh kiện nào khớp với từ khóa tìm kiếm.</div>
                   )
                 )}
               </>

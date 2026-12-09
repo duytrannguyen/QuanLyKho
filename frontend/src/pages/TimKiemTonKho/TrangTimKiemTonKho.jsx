@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Search, Check, Lock, Trash2, History, Edit3 } from 'lucide-react';
 import { apiTonKho, apiMayMoc, apiCatalog } from '../../api';
-import { formatCurrency, parseCurrency, formatDate, getTodayDateString, formatConfigDisplayName } from '../../utils/dinh_dang';
+import { formatCurrency, parseCurrency, formatDate, getTodayDateString, formatConfigDisplayName, isExternalWarranty, getExternalWarrantyMatch } from '../../utils/dinh_dang';
 import { useToast } from '../../contexts/notification/NguCanhThongBao';
 import { useAuth } from '../../contexts/NguCanhXacThuc';
 import { formatCycleState, INTAKE_TYPE_MAP, CYCLE_STATE_MAP } from '../../constants/trangThai';
@@ -355,8 +355,8 @@ export default function TrangTimKiemTonKho() {
       const currentExp = m.warrantyExpiry ?? machine.warrantyExpiry ?? '';
       let warrantyOption = '';
       let customWarranty = '';
-      if (currentExp || (currentWp && currentWp.toLowerCase().includes('hãng'))) {
-        warrantyOption = 'Bảo hành hãng';
+      if (currentExp || isExternalWarranty(currentWp)) {
+        warrantyOption = getExternalWarrantyMatch(currentWp) || 'Bảo hành hãng';
       } else if (validPresets.includes(currentWp)) {
         warrantyOption = currentWp;
       } else if (currentWp) {
@@ -425,8 +425,8 @@ export default function TrangTimKiemTonKho() {
     let opt = '';
     let custom = '';
     const currentWp = machine.warrantyPeriod || '';
-    if (machine.warrantyExpiry || currentWp.toLowerCase().includes('hãng')) {
-      opt = 'Bảo hành hãng';
+    if (machine.warrantyExpiry || isExternalWarranty(currentWp)) {
+      opt = getExternalWarrantyMatch(currentWp) || 'Bảo hành hãng';
     } else if (validPresets.includes(currentWp)) {
       opt = currentWp;
     } else if (currentWp) {
@@ -484,13 +484,13 @@ export default function TrangTimKiemTonKho() {
 
         const resolvedWp = !modalForm.warrantyOption
           ? null
-          : modalForm.warrantyOption === 'Bảo hành hãng'
-            ? 'Bảo hành hãng'
+          : isExternalWarranty(modalForm.warrantyOption)
+            ? modalForm.warrantyOption
             : modalForm.warrantyOption === 'Khác'
               ? (modalForm.customWarranty ? modalForm.customWarranty.trim() : null)
               : modalForm.warrantyOption;
         const resolvedExpiry =
-          modalForm.warrantyOption === 'Bảo hành hãng' && modalForm.warrantyExpiry
+          isExternalWarranty(modalForm.warrantyOption) && modalForm.warrantyExpiry
             ? modalForm.warrantyExpiry
             : null;
         const parsedPrice = parseCurrency(modalForm.price);
@@ -541,12 +541,12 @@ export default function TrangTimKiemTonKho() {
       } else if (type === 'WARRANTY_SINGLE') {
         const resolvedWp = !modalForm.warrantyOption
           ? null
-          : modalForm.warrantyOption === 'Bảo hành hãng'
-            ? 'Bảo hành hãng'
+          : isExternalWarranty(modalForm.warrantyOption)
+            ? modalForm.warrantyOption
             : modalForm.warrantyOption === 'Khác'
               ? (modalForm.customWarranty ? modalForm.customWarranty.trim() : null)
               : modalForm.warrantyOption;
-        const resolvedExpiry = modalForm.warrantyOption === 'Bảo hành hãng' && modalForm.warrantyExpiry
+        const resolvedExpiry = isExternalWarranty(modalForm.warrantyOption) && modalForm.warrantyExpiry
           ? modalForm.warrantyExpiry
           : null;
         await apiMayMoc.update(payload.machine.serial, { 
@@ -1105,15 +1105,18 @@ export default function TrangTimKiemTonKho() {
                           <option value="BH phần cứng 9 tháng">BH phần cứng 9 tháng</option>
                           <option value="BH phần cứng 12 tháng">BH phần cứng 12 tháng</option>
                           <option value="Bảo hành hãng">Bảo hành hãng</option>
+                          <option value="Bảo hành FPT">Bảo hành FPT</option>
+                          <option value="Bảo hành TGDD">Bảo hành TGDD</option>
+                          <option value="Bảo hành DMX">Bảo hành DMX</option>
                           <option value="Không BH">Không BH</option>
                           <option value="Khác">Khác (Tự nhập)</option>
                         </select>
                       </div>
 
-                      {modalForm.warrantyOption === 'Bảo hành hãng' && (
+                      {isExternalWarranty(modalForm.warrantyOption) && (
                         <div className="col-12">
                           <label className="form-label fw-semibold text-primary small mb-1">
-                            Ngày kết thúc bảo hành hãng (Không bắt buộc)
+                            Ngày kết thúc {modalForm.warrantyOption.toLowerCase()} (Không bắt buộc)
                           </label>
                           <input
                             type="date"
@@ -1349,16 +1352,19 @@ export default function TrangTimKiemTonKho() {
                         <option value="BH phần cứng 9 tháng">BH phần cứng 9 tháng</option>
                         <option value="BH phần cứng 12 tháng">BH phần cứng 12 tháng</option>
                         <option value="Bảo hành hãng">Bảo hành hãng</option>
+                        <option value="Bảo hành FPT">Bảo hành FPT</option>
+                        <option value="Bảo hành TGDD">Bảo hành TGDD</option>
+                        <option value="Bảo hành DMX">Bảo hành DMX</option>
                         <option value="Không BH">Không BH</option>
                         <option value="Khác">Khác (Tự nhập)</option>
                       </select>
                     </div>
 
-                    {/* Nếu chọn Bảo hành hãng -> Xuất hiện ô nhập ngày kết thúc bảo hành hãng */}
-                    {modalForm.warrantyOption === 'Bảo hành hãng' && (
+                    {/* Nếu chọn Bảo hành hãng / FPT / TGDD / DMX -> Xuất hiện ô nhập ngày kết thúc */}
+                    {isExternalWarranty(modalForm.warrantyOption) && (
                       <div className="p-3 bg-primary bg-opacity-10 rounded-3 border border-primary border-opacity-25">
                         <label className="form-label fw-bold text-primary mb-1">
-                          Ngày kết thúc bảo hành hãng (Không bắt buộc)
+                          Ngày kết thúc {modalForm.warrantyOption.toLowerCase()} (Không bắt buộc)
                         </label>
                         <input 
                           type="date" 
@@ -1367,7 +1373,7 @@ export default function TrangTimKiemTonKho() {
                           onChange={e => setModalForm({...modalForm, warrantyExpiry: e.target.value})} 
                         />
                         <div className="text-muted mt-1 small">
-                          * Có thể để trống và cập nhật sau khi tra cứu được trên trang web của hãng (Dell, HP, Lenovo, Asus...)
+                          * Có thể để trống và cập nhật sau khi tra cứu được trên hệ thống bảo hành tương ứng.
                         </div>
                       </div>
                     )}
@@ -1388,7 +1394,7 @@ export default function TrangTimKiemTonKho() {
                       </div>
                     )}
 
-                    {modalForm.warrantyOption !== 'Bảo hành hãng' && (
+                    {!isExternalWarranty(modalForm.warrantyOption) && (
                       <div className="alert alert-info border-info small mb-0 mt-2 p-3">
                         * <strong>Lưu ý:</strong> Gói bảo hành này của cửa hàng được gán cho máy và sẽ tự động bắt đầu tính thời hạn kể từ ngày máy được xuất bán cho khách hàng.
                       </div>

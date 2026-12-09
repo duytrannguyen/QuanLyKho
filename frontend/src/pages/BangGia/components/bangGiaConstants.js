@@ -31,7 +31,7 @@ export function getCardSizeMm(layout) {
 
 export function getShortModelName(fullName) {
   if (!fullName) return '';
-  const kw = [' CPU', ' /', ' Ram', ' RAM', ' - CPU', ' SSD', ' - '];
+  const kw = [' CPU', ' |', ' /', ' Ram', ' RAM', ' - CPU', ' SSD'];
   let minIdx = fullName.length;
   for (const k of kw) {
     const idx = fullName.toUpperCase().indexOf(k.toUpperCase());
@@ -69,16 +69,38 @@ export function escapeHtml(value) {
   ));
 }
 
+function cleanSpecValue(val) {
+  const s = String(val ?? '').trim();
+  const upper = s.toUpperCase();
+  if (!s || upper === 'N/A' || upper.includes('CHƯA RÕ') || upper.includes('CHƯA GHI NHẬN')) {
+    return '';
+  }
+  return s;
+}
+
+function buildInitialScreenSpec(cfg) {
+  const screen = cleanSpecValue(cfg.screenSpec);
+  const isTouch = String(cfg.touchFlag || '').toUpperCase() === 'YES';
+  if (isTouch) {
+    if (!screen) return 'Cảm ứng';
+    const lower = screen.toLowerCase();
+    if (!lower.includes('cảm ứng') && !lower.includes('touch')) {
+      return `${screen} (Cảm ứng)`;
+    }
+  }
+  return screen;
+}
+
 export function createEditableItem(cfg) {
   const originalPrice = normalizePrice(cfg.defaultSalePrice);
   return {
     ...cfg,
     modelTitle: cfg.modelTitle || getFullModelName(cfg),
-    cpuCode: cfg.cpuCode || '',
-    ramCode: cfg.ramCode || '',
-    ssdCode: cfg.ssdCode || '',
-    screenSpec: cfg.screenSpec || '',
-    gpuCode: cfg.gpuCode || '',
+    cpuCode: cleanSpecValue(cfg.cpuCode),
+    ramCode: cleanSpecValue(cfg.ramCode),
+    ssdCode: cleanSpecValue(cfg.ssdCode),
+    screenSpec: buildInitialScreenSpec(cfg),
+    gpuCode: cleanSpecValue(getGpuText(cfg)),
     weightKg: cfg.weightKg ? String(cfg.weightKg) : '',
     warrantyText: cfg.warrantyText || DEFAULT_WARRANTY,
     originalPrice,

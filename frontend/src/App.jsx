@@ -32,6 +32,8 @@ const TrangNhapLinhKien = React.lazy(() => import('./pages/NhapLinhKien/TrangNha
 const TrangTonKhoLinhKien = React.lazy(() => import('./pages/TonKhoLinhKien/TrangTonKhoLinhKien'));
 const TrangBanPhuKien = React.lazy(() => import('./pages/BanPhuKien/TrangBanPhuKien'));
 const TrangLichSuBanPhuKien = React.lazy(() => import('./pages/LichSuBanPhuKien/TrangLichSuBanPhuKien'));
+const TrangBanLinhKien = React.lazy(() => import('./pages/BanLinhKien/TrangBanLinhKien'));
+const TrangLichSuBanLinhKien = React.lazy(() => import('./pages/LichSuBanLinhKien/TrangLichSuBanLinhKien'));
 const TrangSuaChua = React.lazy(() => import('./pages/SuaChua/TrangSuaChua'));
 const TrangTraCuuSuaChua = React.lazy(() => import('./pages/SuaChua/TrangTraCuuSuaChua'));
 const TrangBaoCaoBanHang = React.lazy(() => import('./pages/BaoCaoBanHang/TrangBaoCaoBanHang'));
@@ -185,6 +187,8 @@ function AppRoutes() {
           <Route path="don-ship" element={<ProtectedRoute permission="SHIP_MANAGE"><TrangDonShip /></ProtectedRoute>} />
           <Route path="ban-phu-kien" element={<ProtectedRoute permission="SALE_ACCESSORY"><TrangBanPhuKien /></ProtectedRoute>} />
           <Route path="lich-su-ban-phu-kien" element={<ProtectedRoute permission="ACCESSORY_HISTORY"><TrangLichSuBanPhuKien /></ProtectedRoute>} />
+          <Route path="ban-linh-kien" element={<ProtectedRoute permission="SALE_PART"><TrangBanLinhKien /></ProtectedRoute>} />
+          <Route path="lich-su-ban-linh-kien" element={<ProtectedRoute permission="PART_HISTORY|SALE_PART"><TrangLichSuBanLinhKien /></ProtectedRoute>} />
           <Route path="dich-vu-sua-chua" element={<ProtectedRoute permission="SERVICE_REPAIR"><TrangSuaChua /></ProtectedRoute>} />
           <Route path="tra-cuu-sua-chua" element={<ProtectedRoute permission="SERVICE_VIEW|SERVICE_REPAIR"><TrangTraCuuSuaChua /></ProtectedRoute>} />
           <Route path="khach-hang" element={<ProtectedRoute permission="CRM_VIEW|CRM_CARE|CRM_MANAGE"><TrangKhachHang /></ProtectedRoute>} />

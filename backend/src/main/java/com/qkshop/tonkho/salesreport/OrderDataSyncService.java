@@ -11,6 +11,9 @@ import com.qkshop.tonkho.crm.PhoneNormalizer;
 import com.qkshop.tonkho.inventory.ClosedCycle;
 import com.qkshop.tonkho.inventory.ClosedCycleRepository;
 import com.qkshop.tonkho.notification.NotificationRepository;
+import com.qkshop.tonkho.part.PartOrder;
+import com.qkshop.tonkho.part.PartOrderItem;
+import com.qkshop.tonkho.part.PartOrderRepository;
 import com.qkshop.tonkho.repair.RepairOrder;
 import com.qkshop.tonkho.repair.RepairOrderItem;
 import com.qkshop.tonkho.repair.RepairOrderRepository;
@@ -40,6 +43,7 @@ public class OrderDataSyncService {
     private final SalesOrderRepository salesOrderRepo;
     private final ClosedCycleRepository closedCycleRepo;
     private final AccessoryOrderRepository accessoryOrderRepo;
+    private final PartOrderRepository partOrderRepo;
     private final RepairOrderRepository repairOrderRepo;
     private final CrmCustomerRepository crmCustomerRepo;
     private final CrmOrderRepository crmOrderRepo;
@@ -542,6 +546,133 @@ public class OrderDataSyncService {
     }
 
     // ═══════════════════════════════════════════════════════════════════════
+    // 2b. ĐỒNG BỘ PART_ORDER (LINH KIỆN) ↔ SALES_ORDER + CRM
+    // ═══════════════════════════════════════════════════════════════════════
+
+    @Transactional(rollbackFor = Exception.class)
+    public SalesOrder syncPartOrderToSalesOrder(PartOrder order) {
+        return syncPartOrderToSalesOrder(order, null, false);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public SalesOrder syncPartOrderToSalesOrder(PartOrder order, String explicitPaymentStatus, boolean overwriteCustomerName) {
+        if (order == null || !hasText(order.getOrderCode())) return null;
+
+        LocalDateTime sDate = order.getSaleDate() != null ? order.getSaleDate() : LocalDateTime.now();
+        String txnId = order.getOrderCode().trim();
+        String normPhone = normalizePhoneOrKeep(order.getCustomerPhone());
+        if (hasText(normPhone) && !Objects.equals(order.getCustomerPhone(), normPhone)) {
+            order.setCustomerPhone(normPhone);
+        }
+
+        List<PartOrderItem> items = order.getItems() != null ? order.getItems() : Collections.emptyList();
+        String itemsSummary = !items.isEmpty()
+                ? items.stream()
+                        .map(it -> it.getPartName() + " (x" + (it.getQuantity() != null ? it.getQuantity() : 1) + ")")
+                        .collect(Collectors.joining(", "))
+                : "Linh kiện";
+
+        String serialKeys = items.stream()
+                .map(PartOrderItem::getSerialNumber)
+                .filter(this::hasText)
+                .map(String::trim)
+                .distinct()
+                .collect(Collectors.joining(", "));
+
+        SalesOrder so = salesOrderRepo.findByTransactionId(txnId)
+                .orElseGet(() -> SalesOrder.builder()
+                        .transactionId(txnId)
+                        .origin("WEB_APP")
+                        .build());
+
+        so.setSaleDate(sDate);
+        so.setMonthDate(sDate.toLocalDate().withDayOfMonth(1));
+        so.setCustomerName(order.getCustomerName());
+        so.setCustomerPhone(normPhone);
+        if (!hasText(so.getCustomerType())) so.setCustomerType("Khách mua linh kiện");
+        if (!hasText(so.getFirstSource())) so.setFirstSource("Cửa hàng");
+        if (!hasText(so.getLastSource())) so.setLastSource("Cửa hàng");
+        String normSource = SourceNormalizer.normalizeSource(so.getFirstSource(), so.getLastSource());
+        so.setNormalizedSource(normSource);
+        so.setInboxType(SourceNormalizer.determineInboxType(normSource));
+        if (so.getIsStudent() == null) so.setIsStudent(false);
+
+        boolean isReturned = "RETURNED".equalsIgnoreCase(order.getStatus());
+        boolean isCancelled = "CANCELLED".equalsIgnoreCase(order.getStatus());
+        boolean isPendingShip = Boolean.TRUE.equals(order.getIsShipping()) && !Boolean.TRUE.equals(order.getIsDelivered());
+
+        so.setIsShipping(Boolean.TRUE.equals(order.getIsShipping()));
+        so.setIsDelivered(isPendingShip ? false : Boolean.TRUE.equals(order.getIsDelivered()));
+        so.setDeliveryDate(isPendingShip ? null : order.getDeliveryDate());
+        so.setShippingCarrier(order.getShippingCarrier());
+        so.setTrackingCode(order.getTrackingCode());
+        so.setShippingAddress(order.getShippingAddress());
+        so.setDepositAmount(order.getDepositAmount() != null ? order.getDepositAmount() : BigDecimal.ZERO);
+        so.setCodAmount(order.getCodAmount() != null ? order.getCodAmount() : BigDecimal.ZERO);
+
+        BigDecimal totalGross = order.getTotalAmount() != null ? order.getTotalAmount() : BigDecimal.ZERO;
+        BigDecimal disc = order.getDiscount() != null ? order.getDiscount() : BigDecimal.ZERO;
+        BigDecimal net = order.getFinalAmount() != null ? order.getFinalAmount() : BigDecimal.ZERO;
+        so.setGrossRevenue(totalGross);
+        so.setDiscount(disc);
+
+        if (isReturned) {
+            so.setOrderStatus("Trả hàng");
+            so.setPaymentStatus(hasText(explicitPaymentStatus) ? explicitPaymentStatus : "Đã hoàn tiền");
+            so.setNetRevenue(BigDecimal.ZERO);
+            so.setWarrantyExpiry(null);
+            so.setWarrantyPeriod("Đã hủy (Hoàn hàng)");
+        } else if (isCancelled) {
+            so.setOrderStatus("Đã hủy");
+            so.setPaymentStatus(hasText(explicitPaymentStatus) ? explicitPaymentStatus : "Đã hủy");
+            so.setNetRevenue(BigDecimal.ZERO);
+            so.setWarrantyExpiry(null);
+            so.setWarrantyPeriod("Đã hủy");
+        } else if (isPendingShip) {
+            so.setOrderStatus("Chờ giao hàng");
+            BigDecimal deposit = order.getDepositAmount() != null ? order.getDepositAmount() : BigDecimal.ZERO;
+            so.setPaymentStatus(hasText(explicitPaymentStatus) ? explicitPaymentStatus
+                    : (deposit.compareTo(BigDecimal.ZERO) > 0 ? "Đặt cọc" : "Chưa thanh toán"));
+            so.setNetRevenue(net);
+            WarrantySummary ws = resolvePartWarranty(items, null);
+            so.setWarrantyPeriod(ws.period());
+            so.setWarrantyExpiry(null);
+        } else {
+            so.setOrderStatus("Hoàn tất");
+            so.setPaymentStatus(hasText(explicitPaymentStatus) ? explicitPaymentStatus
+                    : (hasText(so.getPaymentStatus()) ? so.getPaymentStatus() : "Đã thanh toán"));
+            so.setNetRevenue(net);
+            LocalDate baseDate = Boolean.TRUE.equals(order.getIsDelivered()) && order.getDeliveryDate() != null
+                    ? order.getDeliveryDate() : sDate.toLocalDate();
+            WarrantySummary ws = resolvePartWarranty(items, baseDate);
+            so.setWarrantyPeriod(ws.period());
+            so.setWarrantyExpiry(ws.expiry());
+        }
+
+        so.setProductName("Linh kiện: " + itemsSummary);
+        so.setBrand("LINH KIỆN");
+        so.setSeries("Linh kiện");
+        so.setSegment("LINH_KIEN");
+        so.setModelName(hasText(order.getTargetDevice()) ? order.getTargetDevice().trim() : "Linh kiện");
+        so.setConfigSummary(itemsSummary);
+        so.setSerialKeys(hasText(serialKeys) ? serialKeys : null);
+        so.setNote(order.getSaleNote());
+        so.setSalesperson(order.getSalesperson());
+        so.setOrigin(hasText(so.getOrigin()) ? so.getOrigin() : "WEB_APP");
+        so.setOrderCategory("PART");
+        if (!hasText(so.getCareStatus())) {
+            so.setCareStatus((isReturned || isCancelled) ? "VOIDED" : "CHUA_CHAM_SOC");
+        } else if ((isReturned || isCancelled) && "CHUA_CHAM_SOC".equals(so.getCareStatus())) {
+            so.setCareStatus("VOIDED");
+        }
+
+        SalesOrder savedOrder = salesOrderRepo.save(so);
+        String addrHint = Boolean.TRUE.equals(order.getIsShipping()) ? order.getShippingAddress() : null;
+        syncCustomerFromOrder(savedOrder, normPhone, order.getCustomerName(), addrHint, overwriteCustomerName);
+        return savedOrder;
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
     // 3. ĐỒNG BỘ REPAIR_ORDER ↔ SALES_ORDER + CRM
     // ═══════════════════════════════════════════════════════════════════════
 
@@ -574,9 +705,12 @@ public class OrderDataSyncService {
 
         boolean isCancelled = "CANCELLED".equalsIgnoreCase(order.getStatus());
         boolean isCompleted = "COMPLETED".equalsIgnoreCase(order.getStatus());
+        LocalDateTime effectiveSaleDate = (isCompleted && order.getCompletedAt() != null)
+                ? order.getCompletedAt()
+                : sDate;
 
-        so.setSaleDate(sDate);
-        so.setMonthDate(sDate.toLocalDate().withDayOfMonth(1));
+        so.setSaleDate(effectiveSaleDate);
+        so.setMonthDate(effectiveSaleDate.toLocalDate().withDayOfMonth(1));
         so.setCustomerName(order.getCustomerName());
         so.setCustomerPhone(normPhone);
         if (!hasText(so.getCustomerType())) so.setCustomerType("Khách sửa chữa");
@@ -587,16 +721,20 @@ public class OrderDataSyncService {
         so.setInboxType(SourceNormalizer.determineInboxType(normSource));
         if (so.getIsStudent() == null) so.setIsStudent(false);
 
+        BigDecimal totalAmount = order.getTotalAmount() != null ? order.getTotalAmount() : BigDecimal.ZERO;
+
         if (isCancelled) {
             so.setOrderStatus("Đã hủy");
             so.setPaymentStatus("Đã hủy");
+            so.setGrossRevenue(BigDecimal.ZERO);
             so.setNetRevenue(BigDecimal.ZERO);
             so.setWarrantyPeriod("Đã hủy");
             so.setWarrantyExpiry(null);
         } else if (isCompleted) {
             so.setOrderStatus("Hoàn tất");
             so.setPaymentStatus("Đã thanh toán");
-            so.setNetRevenue(order.getTotalAmount() != null ? order.getTotalAmount() : BigDecimal.ZERO);
+            so.setGrossRevenue(totalAmount);
+            so.setNetRevenue(totalAmount);
             LocalDate warrantyBase = order.getCompletedAt() != null
                     ? order.getCompletedAt().toLocalDate()
                     : sDate.toLocalDate();
@@ -606,6 +744,7 @@ public class OrderDataSyncService {
         } else {
             so.setOrderStatus("Đang tiếp nhận/sửa");
             so.setPaymentStatus("Chưa thanh toán");
+            so.setGrossRevenue(BigDecimal.ZERO);
             so.setNetRevenue(BigDecimal.ZERO);
             WarrantySummary ws = resolveRepairWarranty(items, null);
             so.setWarrantyPeriod(items.isEmpty() ? "Chờ kiểm tra" : ws.period());
@@ -619,7 +758,6 @@ public class OrderDataSyncService {
         so.setModelName(order.getDeviceModel());
         so.setSerialKeys(order.getDeviceSerial());
         so.setConfigSummary(servicesSummary);
-        so.setGrossRevenue(order.getTotalAmount() != null ? order.getTotalAmount() : BigDecimal.ZERO);
         so.setDiscount(BigDecimal.ZERO);
         so.setNote(order.getNote());
         so.setSalesperson(order.getTechnicianName());
@@ -846,6 +984,14 @@ public class OrderDataSyncService {
             accessoriesReconciled++;
         }
 
+        int partsReconciled = 0;
+        List<PartOrder> allPartOrders = partOrderRepo.findAllByOrderBySaleDateDesc();
+        for (PartOrder po : allPartOrders) {
+            if (po.getItems() != null) po.getItems().size();
+            syncPartOrderToSalesOrder(po, null, false);
+            partsReconciled++;
+        }
+
         List<RepairOrder> allRepairs = repairOrderRepo.findAllByOrderByCreatedDateDesc();
         for (RepairOrder ro : allRepairs) {
             if (ro.getItems() != null) ro.getItems().size();
@@ -889,6 +1035,7 @@ public class OrderDataSyncService {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("cyclesReconciled", cyclesReconciled);
         result.put("accessoriesReconciled", accessoriesReconciled);
+        result.put("partsReconciled", partsReconciled);
         result.put("repairsReconciled", repairsReconciled);
         result.put("crmProfilesSynced", crmProfilesSynced);
         result.put("notificationsCleaned", notificationsCleaned);
@@ -917,6 +1064,14 @@ public class OrderDataSyncService {
                 AccessoryOrderItem::getWarrantyMonths,
                 AccessoryOrderItem::getWarrantyExpiry,
                 AccessoryOrderItem::setWarrantyExpiry);
+    }
+
+    private WarrantySummary resolvePartWarranty(List<PartOrderItem> items, LocalDate baseDate) {
+        return resolveWarrantyFromItems(items, baseDate,
+                PartOrderItem::getWarrantyPeriod,
+                PartOrderItem::getWarrantyMonths,
+                PartOrderItem::getWarrantyExpiry,
+                PartOrderItem::setWarrantyExpiry);
     }
 
     private WarrantySummary resolveRepairWarranty(List<RepairOrderItem> items, LocalDate baseDate) {

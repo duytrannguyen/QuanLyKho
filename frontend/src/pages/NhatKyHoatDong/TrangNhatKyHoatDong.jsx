@@ -3,6 +3,7 @@ import { Search } from 'lucide-react';
 import { logApi } from '../../api';
 import { useToast } from '../../contexts/notification/NguCanhThongBao';
 import { formatEventType } from '../../utils/dinh_dang';
+import BoLocNgayVaSapXep from '../../components/common/BoLocNgayVaSapXep';
 
 export default function TrangNhatKyHoatDong() {
   const { showToast } = useToast();
@@ -13,6 +14,9 @@ export default function TrangNhatKyHoatDong() {
   const [pageSize, setPageSize] = useState(15);
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [sortOrder, setSortOrder] = useState('DESC');
   const [totalPages, setTotalPages] = useState(0);
 
   useEffect(() => {
@@ -24,13 +28,17 @@ export default function TrangNhatKyHoatDong() {
   }, [searchInput]);
 
   useEffect(() => {
-    fetchLogs(searchQuery);
-  }, [page, pageSize, searchQuery]);
+    fetchLogs(searchQuery, fromDate, toDate, sortOrder);
+  }, [page, pageSize, searchQuery, fromDate, toDate, sortOrder]);
 
-  const fetchLogs = async (search = '') => {
+  const fetchLogs = async (search = '', from = '', to = '', sortDir = 'DESC') => {
     try {
       setLoading(true);
-      const res = await logApi.getList({ page: page, size: pageSize, search });
+      const params = { page, size: pageSize, sortDir };
+      if (search) params.search = search;
+      if (from) params.fromDate = from;
+      if (to) params.toDate = to;
+      const res = await logApi.getList(params);
       if (res.data && res.data.content) {
         setLogs(res.data.content);
         setTotalPages(res.data.totalPages || 0);
@@ -47,7 +55,7 @@ export default function TrangNhatKyHoatDong() {
 
   return (
     <div className="container-fluid py-4 h-100 d-flex flex-column bg-light min-vh-100">
-      <div className="d-flex gap-3 align-items-center mb-4">
+      <div className="d-flex flex-wrap gap-3 align-items-center mb-3">
         <div className="position-relative flex-grow-1" style={{ maxWidth: '400px' }}>
           <Search size={16} className="position-absolute top-50 translate-middle-y text-secondary" style={{ left: '12px' }} />
           <input 
@@ -58,12 +66,23 @@ export default function TrangNhatKyHoatDong() {
             onChange={(e) => setSearchInput(e.target.value)}
           />
         </div>
-        {searchInput && (
+        <BoLocNgayVaSapXep
+          fromDate={fromDate}
+          onFromDateChange={(v) => { setFromDate(v); setPage(0); }}
+          toDate={toDate}
+          onToDateChange={(v) => { setToDate(v); setPage(0); }}
+          sortOrder={sortOrder}
+          onSortOrderChange={(v) => { setSortOrder(v); setPage(0); }}
+        />
+        {(searchInput || fromDate || toDate) && (
           <button
             className="btn btn-outline-secondary btn-sm"
             onClick={() => {
               setSearchInput('');
               setSearchQuery('');
+              setFromDate('');
+              setToDate('');
+              setSortOrder('DESC');
               setPage(0);
             }}
           >

@@ -21,6 +21,8 @@ public enum AppPermission {
             "Truy cập màn hình Bán máy, quét serial máy, chọn quà tặng và lập hóa đơn xuất bán", "ACTION", "Menu Bán máy (/ban-may)", false),
     SALE_ACCESSORY("SALE_ACCESSORY", "Bán phụ kiện lẻ", "Bán hàng & Giao vận",
             "Truy cập màn hình Bán phụ kiện lẻ, chọn số lượng và lập hóa đơn bán phụ kiện", "ACTION", "Menu Bán phụ kiện lẻ (/ban-phu-kien)", false),
+    SALE_PART("SALE_PART", "Bán linh kiện lẻ", "Bán hàng & Giao vận",
+            "Truy cập màn hình Bán linh kiện lẻ, chọn giá bán, bảo hành và lập hóa đơn xuất bán linh kiện", "ACTION", "Menu Bán linh kiện lẻ (/ban-linh-kien)", false),
     SHIP_MANAGE("SHIP_MANAGE", "Xem & Xác nhận giao đơn ship", "Bán hàng & Giao vận",
             "Truy cập danh sách Đơn ship đang giao, theo dõi vận đơn COD và xác nhận giao thành công", "ACTION", "Menu Đơn ship (/don-ship) & Modal Đơn hàng", false),
     ORDER_EDIT("ORDER_EDIT", "Sửa hóa đơn & Đơn hàng đã xuất", "Bán hàng & Giao vận",
@@ -63,6 +65,8 @@ public enum AppPermission {
             "Truy cập màn hình Kho linh kiện, theo dõi số lượng tồn, dòng máy tương thích và lịch sử xuất dùng", "VIEW", "Menu Kho linh kiện (/ton-kho-linh-kien)", false),
     PART_MANAGE("PART_MANAGE", "Sửa / Xóa danh mục linh kiện", "Linh kiện & Phụ kiện",
             "Thao tác chỉnh sửa thông tin loại linh kiện, giá vốn, nhà cung cấp hoặc xóa mã linh kiện khỏi kho", "ACTION", "Nút Sửa / Xóa tại Kho linh kiện (/ton-kho-linh-kien)", false),
+    PART_HISTORY("PART_HISTORY", "Xem lịch sử xuất bán linh kiện", "Linh kiện & Phụ kiện",
+            "Truy cập màn hình Lịch sử bán linh kiện, xem chi tiết đơn hàng và nhật ký biến động tồn kho linh kiện", "VIEW", "Menu Lịch sử bán linh kiện (/lich-su-ban-linh-kien)", false),
 
     // 5. BẢO HÀNH & CRM
     WARRANTY_CHECK("WARRANTY_CHECK", "Tra cứu đơn hàng & Bảo hành", "Bảo hành & CRM",
@@ -136,7 +140,7 @@ public enum AppPermission {
 
     public static Set<String> standardAdminCodes() {
         return Arrays.stream(values())
-                .filter(p -> p != SUPERADMIN)
+                .filter(p -> p != SUPERADMIN && p != SYNC_VIEW && p != SYNC_MANAGE)
                 .map(AppPermission::getCode)
                 .collect(Collectors.toSet());
     }
@@ -150,8 +154,8 @@ public enum AppPermission {
                 return standardAdminCodes();
             case MANAGER:
                 return Arrays.stream(values())
-                        .filter(p -> p != SYSTEM_MANAGE && p != MACHINE_DELETE && p != SUPERADMIN
-                                && p != SYNC_VIEW && p != SYNC_MANAGE)
+                        .filter(p -> p != SYSTEM_MANAGE && p != MACHINE_DELETE && p != USER_MANAGE
+                                && p != SUPERADMIN && p != SYNC_VIEW && p != SYNC_MANAGE)
                         .map(AppPermission::getCode)
                         .collect(Collectors.toSet());
             case STAFF:
@@ -160,6 +164,7 @@ public enum AppPermission {
                         SALES_REPORT_VIEW.getCode(),
                         SALE_MACHINE.getCode(),
                         SALE_ACCESSORY.getCode(),
+                        SALE_PART.getCode(),
                         SHIP_MANAGE.getCode(),
                         PRICING_VIEW.getCode(),
                         SEARCH_INVENTORY.getCode(),
@@ -167,6 +172,7 @@ public enum AppPermission {
                         INVENTORY_ACCESSORY.getCode(),
                         ACCESSORY_HISTORY.getCode(),
                         INVENTORY_PART.getCode(),
+                        PART_HISTORY.getCode(),
                         INSPECTION.getCode(),
                         WARRANTY_CHECK.getCode(),
                         SERVICE_REPAIR.getCode(),

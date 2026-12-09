@@ -369,6 +369,40 @@ export const getIntakeWarrantyMeta = (intakeWarrantyType, items = [], machineWar
   };
 };
 
+export const EXTERNAL_WARRANTY_OPTIONS = [
+  'Bảo hành hãng',
+  'Bảo hành FPT',
+  'Bảo hành TGDD',
+  'Bảo hành DMX'
+];
+
+export const isExternalWarranty = (value) => {
+  if (!value) return false;
+  const trimmed = String(value).trim();
+  if (EXTERNAL_WARRANTY_OPTIONS.includes(trimmed)) return true;
+  const lower = trimmed.toLowerCase();
+  return (
+    lower.includes('hãng') ||
+    lower.includes('hang') ||
+    lower.includes('fpt') ||
+    lower.includes('tgdd') ||
+    lower.includes('dmx')
+  );
+};
+
+export const getExternalWarrantyMatch = (value) => {
+  if (!value) return null;
+  const trimmed = String(value).trim();
+  const exact = EXTERNAL_WARRANTY_OPTIONS.find((opt) => opt.toLowerCase() === trimmed.toLowerCase());
+  if (exact) return exact;
+  const lower = trimmed.toLowerCase();
+  if (lower.includes('fpt')) return 'Bảo hành FPT';
+  if (lower.includes('tgdd')) return 'Bảo hành TGDD';
+  if (lower.includes('dmx')) return 'Bảo hành DMX';
+  if (lower.includes('hãng') || lower.includes('hang')) return 'Bảo hành hãng';
+  return null;
+};
+
 
 
 

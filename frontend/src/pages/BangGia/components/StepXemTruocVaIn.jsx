@@ -10,6 +10,8 @@ import {
   DEFAULT_WARRANTY,
   POLICY_LINES,
   PAGE_LAYOUTS,
+  GRID_GAP_MM,
+  getCardSizeMm,
   getFullModelName,
   getPriceText,
   getGpuText,
@@ -19,6 +21,10 @@ import {
 export function buildPrintHtml(pages, layout) {
   const pgW = `${layout.pageW}mm`;
   const pgH = `${layout.pageH}mm`;
+  const cardSize = getCardSizeMm(layout);
+  const cardW = `${cardSize.w.toFixed(2)}mm`;
+  const cardH = `${cardSize.h.toFixed(2)}mm`;
+  const gap = `${GRID_GAP_MM}mm`;
 
   const pagesHtml = pages.map(pageItems => {
     const cardsHtml = pageItems.map(item => {
@@ -55,17 +61,17 @@ body { font-family: Arial, Helvetica, sans-serif; }
 @page { size: ${pgW} ${pgH}; margin: 0; }
 .page { width: ${pgW}; height: ${pgH}; page-break-after: always; break-after: page; overflow: hidden; }
 .page:last-child { page-break-after: auto; break-after: auto; }
-.grid { display: grid; grid-template-columns: repeat(${layout.cols}, 1fr); grid-template-rows: repeat(${layout.rows}, 1fr); gap: 5px; padding: 5px; width: 100%; height: 100%; }
-.card { border: 1.5px solid #111; padding: 10px 14px; display: flex; flex-direction: column; overflow: hidden; width: 100%; height: 100%; background: #fff; }
-.logo { text-align: center; margin-bottom: 6px; flex-shrink: 0; }
-.logo img { height: 30px; max-width: 100%; object-fit: contain; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.model { background: #000; color: #fff; text-align: center; font-weight: 900; font-size: 15px; line-height: 1.3; padding: 6px 8px; word-wrap: break-word; flex-shrink: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.price { text-align: center; font-weight: 900; font-size: 20px; margin: 8px 0 4px; color: #000; flex-shrink: 0; }
-.divider { border-bottom: 2px solid #000; height: 0; margin: 0 8px 8px; flex-shrink: 0; }
-.specs { flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 6px; color: #000; }
-.spec { font-size: 12.5px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.warranty { background: #333; color: #fff; text-align: center; font-weight: 700; font-size: 13px; line-height: 1.4; padding: 8px 4px; margin: 8px 0; flex-shrink: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.policy { font-size: 9px; font-style: italic; font-weight: 700; color: #000; line-height: 1.35; flex-shrink: 0; }
+.grid { display: grid; grid-template-columns: repeat(${layout.cols}, ${cardW}); grid-template-rows: repeat(${layout.rows}, ${cardH}); gap: ${gap}; padding: ${gap}; width: ${pgW}; height: ${pgH}; }
+.card { border: 1.5px solid #111; padding: 8px 12px; display: flex; flex-direction: column; overflow: hidden; width: ${cardW}; height: ${cardH}; background: #fff; }
+.logo { text-align: center; margin-bottom: 4px; height: 28px; flex-shrink: 0; }
+.logo img { height: 28px; max-width: 100%; object-fit: contain; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.model { background: #000; color: #fff; text-align: center; font-weight: 900; font-size: 14px; line-height: 1.15; height: 44px; padding: 4px 10px; display: flex; align-items: center; justify-content: center; overflow: hidden; word-wrap: break-word; flex-shrink: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.price { text-align: center; font-weight: 900; font-size: 19px; line-height: 1.15; margin: 6px 0 4px; color: #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
+.divider { border-bottom: 2px solid #000; height: 0; margin: 0 8px 6px; flex-shrink: 0; }
+.specs { flex: 1; min-height: 0; overflow: hidden; display: grid; grid-template-rows: repeat(6, minmax(0, 1fr)); align-items: center; color: #000; }
+.spec { font-size: 12.5px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.warranty { background: #333; color: #fff; text-align: center; font-weight: 700; font-size: 13px; height: 32px; padding: 0 6px; margin: 6px 0; display: flex; align-items: center; justify-content: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.policy { font-size: 9px; font-style: italic; font-weight: 700; color: #000; line-height: 1.3; flex-shrink: 0; }
 .policy div { white-space: normal; word-wrap: break-word; }
 </style>
 </head>
@@ -82,6 +88,7 @@ export default function StepXemTruocVaIn({ items, pageSize, setPageSize, onBack 
   const { showToast } = useToast();
 
   const layout = PAGE_LAYOUTS[pageSize];
+  const cardSize = getCardSizeMm(layout);
   const perPage = layout.cols * layout.rows;
   const pages = useMemo(() => {
     const result = [];
@@ -150,9 +157,9 @@ export default function StepXemTruocVaIn({ items, pageSize, setPageSize, onBack 
             <span className="btn btn-outline-secondary disabled" style={{ minWidth: 54 }}>{Math.round(zoom * 100)}%</span>
             <button type="button" className="btn btn-outline-secondary" disabled={zoom >= 1.2} onClick={() => setZoom(z => Math.min(1.2, +(z + 0.1).toFixed(1)))} title="Phóng to"><ZoomIn size={14} /></button>
           </div>
-          <button type="button" className="btn btn-outline-dark d-flex align-items-center gap-1" onClick={() => window.print()} title="In trực tiếp từ trình duyệt">
+          {/* <button type="button" className="btn btn-outline-dark d-flex align-items-center gap-1" onClick={() => window.print()} title="In trực tiếp từ trình duyệt">
             <Printer size={16} /> In Trực Tiếp
-          </button>
+          </button> */}
           <button type="button" className="btn btn-primary d-flex align-items-center gap-1" onClick={handleExportPdf} disabled={loadingPdf} title="Xuất file PDF chuẩn để in">
             {loadingPdf ? <span className="spinner-border spinner-border-sm" /> : <FileText size={16} />}
             {loadingPdf ? 'Đang tạo PDF...' : 'Xuất PDF'}
@@ -195,15 +202,19 @@ export default function StepXemTruocVaIn({ items, pageSize, setPageSize, onBack 
               }}>
                 <div style={{
                   display: 'grid',
-                  gridTemplateColumns: `repeat(${layout.cols}, 1fr)`,
-                  gridTemplateRows: `repeat(${layout.rows}, 1fr)`,
-                  gap: '5px',
-                  padding: '5px',
-                  width: '100%',
-                  height: '100%',
+                  gridTemplateColumns: `repeat(${layout.cols}, ${cardSize.w.toFixed(2)}mm)`,
+                  gridTemplateRows: `repeat(${layout.rows}, ${cardSize.h.toFixed(2)}mm)`,
+                  gap: `${GRID_GAP_MM}mm`,
+                  padding: `${GRID_GAP_MM}mm`,
+                  width: `${layout.pageW}mm`,
+                  height: `${layout.pageH}mm`,
                   boxSizing: 'border-box',
                 }}>
-                  {pageItems.map(item => <PriceCard key={item.printKey} item={item} />)}
+                  {pageItems.map(item => (
+                    <div key={item.printKey} style={{ width: `${cardSize.w.toFixed(2)}mm`, height: `${cardSize.h.toFixed(2)}mm`, overflow: 'hidden' }}>
+                      <PriceCard item={item} />
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>

@@ -16,24 +16,26 @@ import {
 const ROLE_PRESETS = {
   ADMIN: [
     'DASHBOARD_VIEW', 'SALES_REPORT_VIEW', 'ANALYTICS_VIEW',
-    'SALE_MACHINE', 'SALE_ACCESSORY', 'SHIP_MANAGE', 'ORDER_EDIT', 'ORDER_RETURN', 'PRICING_VIEW', 'PRICING_MANAGE',
+    'SALE_MACHINE', 'SALE_ACCESSORY', 'SALE_PART', 'SHIP_MANAGE', 'ORDER_EDIT', 'ORDER_RETURN', 'PRICING_VIEW', 'PRICING_MANAGE',
     'SEARCH_INVENTORY', 'MANAGE_MACHINE_CODES', 'IMPORT_MACHINE', 'MACHINE_UPDATE', 'MACHINE_EXPORT_OTHER', 'MACHINE_DELETE', 'INSPECTION',
-    'IMPORT_ACCESSORY', 'INVENTORY_ACCESSORY', 'ACCESSORY_MANAGE', 'ACCESSORY_HISTORY', 'IMPORT_PART', 'INVENTORY_PART', 'PART_MANAGE',
+    'IMPORT_ACCESSORY', 'INVENTORY_ACCESSORY', 'ACCESSORY_MANAGE', 'ACCESSORY_HISTORY',
+    'IMPORT_PART', 'INVENTORY_PART', 'PART_MANAGE', 'PART_HISTORY',
     'WARRANTY_CHECK', 'SERVICE_REPAIR', 'SERVICE_VIEW', 'CRM_VIEW', 'CRM_CARE', 'CRM_MANAGE',
     'LOGS_VIEW', 'EXPORT_DATA', 'USER_MANAGE', 'SYSTEM_MANAGE'
   ],
   MANAGER: [
     'DASHBOARD_VIEW', 'SALES_REPORT_VIEW', 'ANALYTICS_VIEW',
-    'SALE_MACHINE', 'SALE_ACCESSORY', 'SHIP_MANAGE', 'ORDER_EDIT', 'ORDER_RETURN', 'PRICING_VIEW', 'PRICING_MANAGE',
+    'SALE_MACHINE', 'SALE_ACCESSORY', 'SALE_PART', 'SHIP_MANAGE', 'ORDER_EDIT', 'ORDER_RETURN', 'PRICING_VIEW', 'PRICING_MANAGE',
     'SEARCH_INVENTORY', 'MANAGE_MACHINE_CODES', 'IMPORT_MACHINE', 'MACHINE_UPDATE', 'MACHINE_EXPORT_OTHER', 'INSPECTION',
-    'IMPORT_ACCESSORY', 'INVENTORY_ACCESSORY', 'ACCESSORY_MANAGE', 'ACCESSORY_HISTORY', 'IMPORT_PART', 'INVENTORY_PART', 'PART_MANAGE',
+    'IMPORT_ACCESSORY', 'INVENTORY_ACCESSORY', 'ACCESSORY_MANAGE', 'ACCESSORY_HISTORY',
+    'IMPORT_PART', 'INVENTORY_PART', 'PART_MANAGE', 'PART_HISTORY',
     'WARRANTY_CHECK', 'SERVICE_REPAIR', 'SERVICE_VIEW', 'CRM_VIEW', 'CRM_CARE', 'CRM_MANAGE',
-    'LOGS_VIEW', 'EXPORT_DATA', 'USER_MANAGE'
+    'LOGS_VIEW', 'EXPORT_DATA'
   ],
   STAFF: [
     'DASHBOARD_VIEW', 'SALES_REPORT_VIEW',
-    'SALE_MACHINE', 'SALE_ACCESSORY', 'SHIP_MANAGE', 'PRICING_VIEW',
-    'SEARCH_INVENTORY', 'MANAGE_MACHINE_CODES', 'INVENTORY_ACCESSORY', 'ACCESSORY_HISTORY', 'INVENTORY_PART', 'INSPECTION',
+    'SALE_MACHINE', 'SALE_ACCESSORY', 'SALE_PART', 'SHIP_MANAGE', 'PRICING_VIEW',
+    'SEARCH_INVENTORY', 'MANAGE_MACHINE_CODES', 'INVENTORY_ACCESSORY', 'ACCESSORY_HISTORY', 'INVENTORY_PART', 'PART_HISTORY', 'INSPECTION',
     'WARRANTY_CHECK', 'SERVICE_REPAIR', 'SERVICE_VIEW', 'CRM_VIEW', 'CRM_CARE'
   ]
 };
@@ -43,14 +45,14 @@ const JOB_TEMPLATES = [
   {
     id: 'STORE_MANAGER',
     label: 'Cửa hàng trưởng / Quản lý',
-    desc: 'Điều hành toàn bộ hoạt động kho bãi, bán hàng, sửa chữa & CRM (trừ bảo trì máy chủ & xóa vĩnh viễn serial)',
+    desc: 'Điều hành toàn bộ hoạt động kho bãi, bán hàng, sửa chữa & CRM (trừ bảo trì máy chủ, phân quyền & xóa vĩnh viễn serial)',
     badgeColor: 'bg-primary',
     permissions: [
       'DASHBOARD_VIEW', 'SALES_REPORT_VIEW', 'ANALYTICS_VIEW',
-      'SALE_MACHINE', 'SALE_ACCESSORY', 'SHIP_MANAGE', 'ORDER_EDIT', 'ORDER_RETURN', 'PRICING_VIEW', 'PRICING_MANAGE',
+      'SALE_MACHINE', 'SALE_ACCESSORY', 'SALE_PART', 'SHIP_MANAGE', 'ORDER_EDIT', 'ORDER_RETURN', 'PRICING_VIEW', 'PRICING_MANAGE',
       'SEARCH_INVENTORY', 'MANAGE_MACHINE_CODES', 'IMPORT_MACHINE', 'MACHINE_UPDATE', 'MACHINE_EXPORT_OTHER', 'INSPECTION',
       'IMPORT_ACCESSORY', 'INVENTORY_ACCESSORY', 'ACCESSORY_MANAGE', 'ACCESSORY_HISTORY',
-      'IMPORT_PART', 'INVENTORY_PART', 'PART_MANAGE',
+      'IMPORT_PART', 'INVENTORY_PART', 'PART_MANAGE', 'PART_HISTORY',
       'WARRANTY_CHECK', 'SERVICE_REPAIR', 'SERVICE_VIEW',
       'CRM_VIEW', 'CRM_CARE', 'CRM_MANAGE',
       'LOGS_VIEW', 'EXPORT_DATA'
@@ -59,11 +61,11 @@ const JOB_TEMPLATES = [
   {
     id: 'POS_SALES',
     label: 'Bán hàng & Thu ngân (POS)',
-    desc: 'Bán máy, bán phụ kiện, theo dõi đơn ship, xem bảng giá, tra cứu tồn kho, bảo hành & CSKH',
+    desc: 'Bán máy, phụ kiện, linh kiện, theo dõi đơn ship, xem bảng giá, tra cứu tồn kho, bảo hành & CSKH',
     badgeColor: 'bg-success',
     permissions: [
-      'DASHBOARD_VIEW', 'SALE_MACHINE', 'SALE_ACCESSORY', 'SHIP_MANAGE',
-      'PRICING_VIEW', 'SEARCH_INVENTORY', 'INVENTORY_ACCESSORY', 'ACCESSORY_HISTORY',
+      'DASHBOARD_VIEW', 'SALE_MACHINE', 'SALE_ACCESSORY', 'SALE_PART', 'SHIP_MANAGE',
+      'PRICING_VIEW', 'SEARCH_INVENTORY', 'INVENTORY_ACCESSORY', 'ACCESSORY_HISTORY', 'PART_HISTORY',
       'WARRANTY_CHECK', 'CRM_VIEW', 'CRM_CARE'
     ]
   },
@@ -106,7 +108,7 @@ const JOB_TEMPLATES = [
     permissions: [
       'DASHBOARD_VIEW', 'SALES_REPORT_VIEW', 'ANALYTICS_VIEW',
       'SHIP_MANAGE', 'ORDER_EDIT', 'ORDER_RETURN',
-      'SEARCH_INVENTORY', 'MANAGE_MACHINE_CODES', 'ACCESSORY_HISTORY',
+      'SEARCH_INVENTORY', 'MANAGE_MACHINE_CODES', 'ACCESSORY_HISTORY', 'PART_HISTORY',
       'CRM_VIEW', 'LOGS_VIEW', 'EXPORT_DATA'
     ]
   },
@@ -118,7 +120,7 @@ const JOB_TEMPLATES = [
     permissions: [
       'DASHBOARD_VIEW', 'SALES_REPORT_VIEW', 'ANALYTICS_VIEW',
       'PRICING_VIEW', 'SEARCH_INVENTORY', 'MANAGE_MACHINE_CODES',
-      'INVENTORY_ACCESSORY', 'ACCESSORY_HISTORY', 'INVENTORY_PART',
+      'INVENTORY_ACCESSORY', 'ACCESSORY_HISTORY', 'INVENTORY_PART', 'PART_HISTORY',
       'WARRANTY_CHECK', 'SERVICE_VIEW', 'CRM_VIEW'
     ]
   }
@@ -149,7 +151,7 @@ export default function ModalNguoiDung({
   const [activeTab, setActiveTab] = useState('info'); // 'info' hoặc 'permissions'
   const [permSearchTerm, setPermSearchTerm] = useState('');
   const [permTypeFilter, setPermTypeFilter] = useState('ALL'); // 'ALL', 'VIEW', 'ACTION', 'SELECTED', 'UNSELECTED'
-  const [showUiPreview, setShowUiPreview] = useState(true);
+  const [showUiPreview, setShowUiPreview] = useState(false);
 
   const isAdminRoot = isEdit && (editingUser?.username === 'admin' || editingUser?.role === 'SUPERADMIN');
 
@@ -180,6 +182,13 @@ export default function ModalNguoiDung({
       const gName = perm.group || 'Khác';
       if (!groups[gName]) groups[gName] = [];
       groups[gName].push(perm);
+    });
+    // Sắp xếp quyền Xem (VIEW) lên trước, quyền Thao tác (ACTION) xuống dưới cho dễ quét
+    Object.values(groups).forEach(arr => {
+      arr.sort((a, b) => {
+        if (a.type === b.type) return 0;
+        return a.type === 'VIEW' ? -1 : 1;
+      });
     });
     return groups;
   }, [availablePermissions, permSearchTerm, permTypeFilter, selectedPermissions]);
@@ -696,178 +705,153 @@ export default function ModalNguoiDung({
               </div>
             )}
 
-            {/* TAB 2: PHÂN QUYỀN TÙY CHỈNH */}
+            {/* TAB 2: PHÂN QUYỀN TÙY CHỈNH (GỌN GÀNG & DỄ THAO TÁC) */}
             {activeTab === 'permissions' && (
               <div>
-                {/* MẪU PHÂN QUYỀN THEO VỊ TRÍ CÔNG VIỆC */}
-                <div className="bg-white p-3 rounded-3 mb-3 border shadow-sm">
-                  <div className="d-flex justify-content-between align-items-center mb-2">
-                    <span className="fw-bold text-dark small d-flex align-items-center gap-1">
-                      <Zap size={15} className="text-warning" />
-                      Gán nhanh theo vị trí công việc (Sau đó có thể tích thêm/bớt từng chức năng &amp; thao tác):
+                {/* THANH MẪU VỊ TRÍ & THAO TÁC NHANH GỌN GÀNG */}
+                <div className="bg-white p-2.5 rounded-3 mb-2.5 border shadow-xs d-flex flex-wrap justify-content-between align-items-center gap-2">
+                  <div className="d-flex flex-wrap align-items-center gap-2">
+                    <div className="input-group input-group-sm" style={{ width: 'auto', minWidth: '250px' }}>
+                      <span className="input-group-text bg-warning bg-opacity-10 text-warning-emphasis border-end-0 fw-semibold">
+                        <Zap size={14} className="me-1" /> Mẫu nhanh
+                      </span>
+                      <select
+                        className="form-select form-select-sm fw-medium"
+                        defaultValue=""
+                        onChange={(e) => {
+                          const tpl = JOB_TEMPLATES.find(t => t.id === e.target.value);
+                          if (tpl) applyJobTemplate(tpl);
+                          e.target.value = '';
+                        }}
+                      >
+                        <option value="" disabled>-- Chọn vị trí công việc --</option>
+                        {JOB_TEMPLATES.map(tpl => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {tpl.label} ({tpl.permissions.length} quyền)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-info"
+                      onClick={applyRolePreset}
+                      title="Đặt lại theo bộ quyền chuẩn của vai trò đã chọn"
+                    >
+                      <RefreshCw size={13} className="me-1" />
+                      Theo vai trò ({formData.role})
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-primary"
+                      onClick={selectAllPermissions}
+                    >
+                      <CheckSquare size={13} className="me-1" /> Chọn hết
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-secondary"
+                      onClick={deselectAllPermissions}
+                    >
+                      <Square size={13} className="me-1" /> Bỏ hết
+                    </button>
+                  </div>
+
+                  <div className="d-flex align-items-center gap-2">
+                    <span className="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2.5 py-1.5">
+                      Đã cấp {selectedCount}/{totalPermsCount} quyền · {previewVisibleMenus.length}/{ROUTE_PERMISSION_MAP.length} trang
                     </span>
                     <button
                       type="button"
-                      className="btn btn-link btn-sm p-0 text-decoration-none small"
+                      className={`btn btn-sm rounded-pill px-2.5 ${showUiPreview ? 'btn-primary' : 'btn-outline-primary'}`}
                       onClick={() => setShowUiPreview(prev => !prev)}
                     >
-                      <Layout size={14} className="me-1 d-inline" />
-                      {showUiPreview ? 'Ẩn xem trước giao diện' : 'Xem trước giao diện tài khoản'}
+                      <Eye size={13} className="me-1" />
+                      {showUiPreview ? 'Ẩn xem trước' : 'Xem trước menu'}
                     </button>
-                  </div>
-                  <div className="d-flex flex-wrap gap-2">
-                    {JOB_TEMPLATES.map(tpl => (
-                      <button
-                        key={tpl.id}
-                        type="button"
-                        className="btn btn-sm btn-outline-dark rounded-pill px-3"
-                        title={tpl.desc}
-                        onClick={() => applyJobTemplate(tpl)}
-                      >
-                        {tpl.label} <span className="badge bg-secondary-subtle text-secondary ms-1">{tpl.permissions.length}</span>
-                      </button>
-                    ))}
                   </div>
                 </div>
 
-                {/* XEM TRƯỚC GIAO DIỆN NGƯỜI DÙNG CỦA TÀI KHOẢN NÀY */}
+                {/* XEM TRƯỚC GIAO DIỆN NGƯỜI DÙNG (THU GỌN MẶC ĐỊNH) */}
                 {showUiPreview && (
-                  <div className="bg-primary bg-opacity-10 border border-primary border-opacity-25 rounded-3 p-3 mb-3">
+                  <div className="bg-primary bg-opacity-10 border border-primary border-opacity-25 rounded-3 p-2.5 mb-2.5">
                     <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                      <div className="fw-bold text-primary small d-flex align-items-center gap-2">
-                        <Eye size={16} />
-                        <span>Xem trước Giao diện &amp; Quyền hạn thực tế của tài khoản ({formData.username || 'mới'}):</span>
-                      </div>
+                      <span className="fw-bold text-primary small d-flex align-items-center gap-1">
+                        <Layout size={14} /> Menu hiển thị ({previewVisibleMenus.length}/{ROUTE_PERMISSION_MAP.length}) &amp; Thao tác ({previewActionPerms.length})
+                      </span>
                       <span className="small text-secondary">
-                        Trang mặc định khi đăng nhập:{' '}
-                        <strong className="text-dark">
-                          {previewVisibleMenus.length > 0
-                            ? `${previewVisibleMenus[0].label} (${previewVisibleMenus[0].path})`
-                            : 'Chưa có trang nào (Sẽ báo thiếu quyền)'}
-                        </strong>
+                        Trang mở đầu: <strong className="text-dark">{previewVisibleMenus.length > 0 ? previewVisibleMenus[0].label : 'Chưa có trang'}</strong>
                       </span>
                     </div>
-                    <div className="row g-2">
-                      <div className="col-md-6">
-                        <div className="bg-white rounded-2 p-2 border h-100">
-                          <div className="small fw-semibold text-secondary mb-1">
-                            Menu Thanh bên (Sidebar) sẽ hiển thị ({previewVisibleMenus.length}/{ROUTE_PERMISSION_MAP.length} trang):
-                          </div>
-                          {previewVisibleMenus.length === 0 ? (
-                            <div className="small text-danger fst-italic">Không có menu nào được hiển thị.</div>
-                          ) : (
-                            <div className="d-flex flex-wrap gap-1">
-                              {previewVisibleMenus.map(m => (
-                                <span key={m.path} className="badge bg-primary-subtle text-primary border border-primary-subtle fw-medium">
-                                  {m.label}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      <div className="col-md-6">
-                        <div className="bg-white rounded-2 p-2 border h-100">
-                          <div className="small fw-semibold text-secondary mb-1">
-                            Các thao tác nghiệp vụ cụ thể được phép ({previewActionPerms.length} thao tác):
-                          </div>
-                          {previewActionPerms.length === 0 ? (
-                            <div className="small text-muted fst-italic">Tài khoản chỉ được xem dữ liệu (Read-only), các nút Thêm/Sửa/Xóa/Xuất sẽ khóa.</div>
-                          ) : (
-                            <div className="d-flex flex-wrap gap-1" style={{ maxHeight: '72px', overflowY: 'auto' }}>
-                              {previewActionPerms.map(a => (
-                                <span key={a.code} className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle fw-medium">
-                                  {a.name}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </div>
+                    <div className="d-flex flex-wrap gap-1">
+                      {previewVisibleMenus.length === 0 ? (
+                        <span className="small text-danger fst-italic">Chưa có menu nào được hiển thị.</span>
+                      ) : (
+                        previewVisibleMenus.map(m => (
+                          <span key={m.path} className="badge bg-white text-primary border border-primary-subtle fw-medium">
+                            {m.label}
+                          </span>
+                        ))
+                      )}
                     </div>
                   </div>
                 )}
 
-                {/* TOOLBAR */}
-                <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 bg-light p-3 rounded-3 mb-3 border">
-                  <div className="d-flex align-items-center gap-2 flex-wrap">
-                    <span className="fw-bold text-dark small">Thao tác nhanh:</span>
-                    <button 
-                      type="button" 
-                      className="btn btn-sm btn-outline-primary"
-                      onClick={selectAllPermissions}
+                {/* THANH LỌC & TÌM KIẾM GỌN */}
+                <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 bg-light px-3 py-2 rounded-3 mb-3 border">
+                  <div className="btn-group btn-group-sm">
+                    <button
+                      type="button"
+                      className={`btn ${permTypeFilter === 'ALL' ? 'btn-dark' : 'btn-outline-secondary bg-white'}`}
+                      onClick={() => setPermTypeFilter('ALL')}
                     >
-                      <CheckSquare size={14} className="me-1 d-inline" />
-                      Chọn tất cả ({totalPermsCount})
+                      Tất cả ({totalPermsCount})
                     </button>
-                    <button 
-                      type="button" 
-                      className="btn btn-sm btn-outline-secondary"
-                      onClick={deselectAllPermissions}
+                    <button
+                      type="button"
+                      className={`btn ${permTypeFilter === 'VIEW' ? 'btn-info text-white' : 'btn-outline-secondary bg-white'}`}
+                      onClick={() => setPermTypeFilter('VIEW')}
                     >
-                      <Square size={14} className="me-1 d-inline" />
-                      Bỏ chọn hết
+                      Xem ({(availablePermissions || []).filter(p => p.type === 'VIEW').length})
                     </button>
-                    <button 
-                      type="button" 
-                      className="btn btn-sm btn-outline-info"
-                      onClick={applyRolePreset}
+                    <button
+                      type="button"
+                      className={`btn ${permTypeFilter === 'ACTION' ? 'btn-warning text-dark' : 'btn-outline-secondary bg-white'}`}
+                      onClick={() => setPermTypeFilter('ACTION')}
                     >
-                      <RefreshCw size={14} className="me-1 d-inline" />
-                      Theo vai trò ({formData.role})
+                      Thao tác ({(availablePermissions || []).filter(p => p.type === 'ACTION').length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${permTypeFilter === 'CRITICAL' ? 'btn-danger' : 'btn-outline-secondary bg-white'}`}
+                      onClick={() => setPermTypeFilter('CRITICAL')}
+                    >
+                      Rủi ro cao ({(availablePermissions || []).filter(p => p.critical || CRITICAL_PERMISSIONS.has(p.code)).length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${permTypeFilter === 'SELECTED' ? 'btn-success' : 'btn-outline-secondary bg-white'}`}
+                      onClick={() => setPermTypeFilter('SELECTED')}
+                    >
+                      Đã cấp ({selectedCount})
                     </button>
                   </div>
 
-                  <div className="d-flex align-items-center gap-2 flex-wrap">
-                    <div className="btn-group btn-group-sm">
-                      <button
-                        type="button"
-                        className={`btn ${permTypeFilter === 'ALL' ? 'btn-dark' : 'btn-outline-secondary'}`}
-                        onClick={() => setPermTypeFilter('ALL')}
-                      >
-                        Tất cả ({totalPermsCount})
+                  <div className="input-group input-group-sm" style={{ width: '240px' }}>
+                    <span className="input-group-text bg-white"><Search size={14} /></span>
+                    <input
+                      type="text"
+                      className="form-control"
+                      placeholder="Tìm tên quyền, màn hình..."
+                      value={permSearchTerm}
+                      onChange={e => setPermSearchTerm(e.target.value)}
+                    />
+                    {permSearchTerm && (
+                      <button type="button" className="btn btn-outline-secondary bg-white" onClick={() => setPermSearchTerm('')}>
+                        <X size={13} />
                       </button>
-                      <button
-                        type="button"
-                        className={`btn ${permTypeFilter === 'VIEW' ? 'btn-info text-white' : 'btn-outline-secondary'}`}
-                        onClick={() => setPermTypeFilter('VIEW')}
-                      >
-                        Chức năng / Xem ({(availablePermissions || []).filter(p => p.type === 'VIEW').length})
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn ${permTypeFilter === 'ACTION' ? 'btn-warning text-dark' : 'btn-outline-secondary'}`}
-                        onClick={() => setPermTypeFilter('ACTION')}
-                      >
-                        Thao tác ({(availablePermissions || []).filter(p => p.type === 'ACTION').length})
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn ${permTypeFilter === 'CRITICAL' ? 'btn-danger' : 'btn-outline-secondary'}`}
-                        onClick={() => setPermTypeFilter('CRITICAL')}
-                        title="Các quyền nhạy cảm ảnh hưởng trực tiếp tới dữ liệu gốc"
-                      >
-                        ⚠️ Rủi ro cao ({(availablePermissions || []).filter(p => p.critical || CRITICAL_PERMISSIONS.has(p.code)).length})
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn ${permTypeFilter === 'SELECTED' ? 'btn-success' : 'btn-outline-secondary'}`}
-                        onClick={() => setPermTypeFilter('SELECTED')}
-                      >
-                        Đã cấp ({selectedCount})
-                      </button>
-                    </div>
-
-                    <div className="input-group input-group-sm" style={{ width: '210px' }}>
-                      <span className="input-group-text bg-white"><Search size={14} /></span>
-                      <input 
-                        type="text" 
-                        className="form-control" 
-                        placeholder="Tìm tên, mã, màn hình..." 
-                        value={permSearchTerm}
-                        onChange={e => setPermSearchTerm(e.target.value)}
-                      />
-                    </div>
+                    )}
                   </div>
                 </div>
 
@@ -878,57 +862,54 @@ export default function ModalNguoiDung({
                   </div>
                 )}
 
-                {/* DANH SÁCH CÁC NHÓM QUYỀN */}
-                <div className="row g-4">
+                {/* DANH SÁCH CÁC NHÓM QUYỀN DẠNG SWITCH GỌN GÀNG */}
+                <div className="row g-3">
                   {Object.entries(groupedPermissions).map(([groupName, perms]) => {
                     const grantedInGroup = perms.filter(p => selectedPermissions.has(p.code)).length;
-                    const allInGroupSelected = perms.length > 0 && grantedInGroup === perms.length;
 
                     return (
                       <div className="col-lg-6" key={groupName}>
-                        <div className="border rounded-3 h-100 bg-white shadow-sm overflow-hidden">
-                          {/* TIÊU ĐỀ NHÓM & CÁC NÚT THAO TÁC NHANH NHÓM */}
-                          <div className="d-flex flex-wrap justify-content-between align-items-center bg-light px-3 py-2 border-bottom gap-2">
-                            <div className="d-flex align-items-center gap-2">
-                              <Layers size={16} className="text-primary" />
-                              <span className="fw-bold text-dark text-uppercase small">{groupName}</span>
-                              <span className="badge bg-secondary-subtle text-secondary rounded-pill small">
+                        <div className="border rounded-3 h-100 bg-white shadow-xs overflow-hidden">
+                          <div className="d-flex justify-content-between align-items-center bg-light px-3 py-2 border-bottom gap-2">
+                            <div className="d-flex align-items-center gap-2 overflow-hidden">
+                              <Layers size={15} className="text-primary flex-shrink-0" />
+                              <span className="fw-bold text-dark text-uppercase small text-truncate">{groupName}</span>
+                              <span className={`badge rounded-pill ${grantedInGroup === perms.length ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary'}`} style={{ fontSize: '0.7rem' }}>
                                 {grantedInGroup}/{perms.length}
                               </span>
                             </div>
-                            <div className="d-flex align-items-center gap-1.5">
+                            <div className="btn-group btn-group-sm flex-shrink-0">
                               <button
                                 type="button"
-                                className="btn btn-outline-primary btn-sm px-2 py-0.5 fw-medium"
-                                style={{ fontSize: '0.7rem' }}
-                                title="Bật toàn bộ quyền trong nhóm này"
+                                className="btn btn-outline-primary py-0 px-2"
+                                style={{ fontSize: '0.72rem' }}
+                                title="Bật tất cả quyền trong nhóm"
                                 onClick={() => selectAllInGroup(groupName)}
                               >
-                                Chọn hết
+                                Hết
                               </button>
                               <button
                                 type="button"
-                                className="btn btn-outline-info btn-sm px-2 py-0.5 fw-medium text-dark"
-                                style={{ fontSize: '0.7rem' }}
-                                title="Chỉ bật các quyền xem màn hình, không bật thao tác thêm/sửa/xóa"
+                                className="btn btn-outline-info py-0 px-2 text-dark"
+                                style={{ fontSize: '0.72rem' }}
+                                title="Chỉ bật quyền xem"
                                 onClick={() => selectOnlyViewInGroup(groupName)}
                               >
                                 Chỉ xem
                               </button>
                               <button
                                 type="button"
-                                className="btn btn-outline-secondary btn-sm px-2 py-0.5 fw-medium"
-                                style={{ fontSize: '0.7rem' }}
-                                title="Tắt toàn bộ quyền trong nhóm này"
+                                className="btn btn-outline-secondary py-0 px-2"
+                                style={{ fontSize: '0.72rem' }}
+                                title="Tắt tất cả quyền trong nhóm"
                                 onClick={() => deselectAllInGroup(groupName)}
                               >
-                                Bỏ nhóm
+                                Bỏ
                               </button>
                             </div>
                           </div>
 
-                          {/* DANH SÁCH QUYỀN TRONG NHÓM */}
-                          <div className="p-2">
+                          <div className="divide-y">
                             {perms.map(p => {
                               const isChecked = selectedPermissions.has(p.code);
                               const isAction = p.type === 'ACTION';
@@ -936,76 +917,54 @@ export default function ModalNguoiDung({
                               const deps = PERMISSION_DEPENDENCIES[p.code];
 
                               return (
-                                <div 
-                                  key={p.code} 
-                                  className={`p-2 rounded-2 mb-1.5 transition-all d-flex align-items-start gap-2.5 border ${
-                                    isChecked 
-                                      ? isCritical
-                                        ? 'bg-danger bg-opacity-10 border-danger border-opacity-25'
-                                        : 'bg-primary-subtle border-primary-subtle'
-                                      : 'hover-bg-light border-transparent'
+                                <div
+                                  key={p.code}
+                                  title={`${p.description}${deps?.length ? ` (Tự động bật kèm: ${deps.map(d => PERMISSION_LABELS[d] || d).join(', ')})` : ''} [${p.code}]`}
+                                  className={`px-3 py-2 d-flex align-items-center justify-content-between gap-2 border-bottom border-light-subtle ${
+                                    isChecked
+                                      ? isCritical ? 'bg-danger bg-opacity-10' : 'bg-primary bg-opacity-10'
+                                      : 'bg-white hover-bg-light'
                                   }`}
                                   style={{ cursor: 'pointer' }}
                                   onClick={() => togglePermission(p.code)}
                                 >
-                                  <div className="pt-0.5">
-                                    <input 
-                                      type="checkbox" 
-                                      className="form-check-input" 
-                                      checked={isChecked}
-                                      onChange={() => {}}
-                                      style={{ cursor: 'pointer' }}
-                                    />
+                                  <div className="overflow-hidden flex-grow-1">
+                                    <div className="d-flex align-items-center gap-1.5 flex-wrap">
+                                      <span className={`fw-semibold small ${
+                                        isChecked ? (isCritical ? 'text-danger' : 'text-primary') : 'text-dark'
+                                      }`}>
+                                        {p.name}
+                                      </span>
+                                      <span
+                                        className={`badge rounded-pill ${
+                                          isAction
+                                            ? 'bg-warning-subtle text-warning-emphasis'
+                                            : 'bg-info-subtle text-info-emphasis'
+                                        }`}
+                                        style={{ fontSize: '0.62rem' }}
+                                      >
+                                        {isAction ? 'Thao tác' : 'Xem'}
+                                      </span>
+                                      {isCritical && (
+                                        <span className="text-danger" title="Quyền rủi ro cao" style={{ fontSize: '0.75rem' }}>
+                                          ⚠️
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-muted text-truncate" style={{ fontSize: '0.73rem' }}>
+                                      {p.module || p.description}
+                                    </div>
                                   </div>
-                                  <div className="flex-grow-1">
-                                    <div className="d-flex align-items-center justify-content-between flex-wrap gap-1 mb-0.5">
-                                      <div className="d-flex align-items-center gap-1.5 flex-wrap">
-                                        <span className={`fw-semibold small ${
-                                          isChecked 
-                                            ? isCritical ? 'text-danger fw-bold' : 'text-primary' 
-                                            : 'text-dark'
-                                        }`}>
-                                          {p.name}
-                                        </span>
-                                        <span
-                                          className={`badge rounded-pill ${
-                                            isAction
-                                              ? 'bg-warning-subtle text-warning-emphasis border border-warning-subtle'
-                                              : 'bg-info-subtle text-info-emphasis border border-info-subtle'
-                                          }`}
-                                          style={{ fontSize: '0.63rem' }}
-                                        >
-                                          {isAction ? 'Thao tác' : 'Chức năng (Xem)'}
-                                        </span>
-                                        {isCritical && (
-                                          <span
-                                            className="badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle"
-                                            style={{ fontSize: '0.63rem' }}
-                                            title="Quyền nhạy cảm / rủi ro cao"
-                                          >
-                                            ⚠️ Rủi ro cao
-                                          </span>
-                                        )}
-                                      </div>
-                                      <code className="text-secondary" style={{ fontSize: '0.68rem' }}>
-                                        {p.code}
-                                      </code>
-                                    </div>
-                                    <div className="small text-muted" style={{ fontSize: '0.77rem' }}>
-                                      {p.description}
-                                    </div>
-                                    <div className="d-flex flex-wrap align-items-center gap-2 mt-1">
-                                      {p.module && (
-                                        <span className="badge bg-light text-secondary border fw-normal" style={{ fontSize: '0.68rem' }}>
-                                          📍 Vị trí: {p.module}
-                                        </span>
-                                      )}
-                                      {deps && deps.length > 0 && (
-                                        <span className="badge bg-light text-primary border border-primary-subtle fw-normal" style={{ fontSize: '0.68rem' }}>
-                                          🔗 Cần có: {deps.map(d => PERMISSION_LABELS[d] || d).join(', ')}
-                                        </span>
-                                      )}
-                                    </div>
+
+                                  <div className="form-check form-switch m-0 flex-shrink-0" onClick={e => e.stopPropagation()}>
+                                    <input
+                                      type="checkbox"
+                                      role="switch"
+                                      className="form-check-input"
+                                      checked={isChecked}
+                                      onChange={() => togglePermission(p.code)}
+                                      style={{ cursor: 'pointer', width: '2.2em', height: '1.15em' }}
+                                    />
                                   </div>
                                 </div>
                               );

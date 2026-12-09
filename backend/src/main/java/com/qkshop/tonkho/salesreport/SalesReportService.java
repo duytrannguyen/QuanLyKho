@@ -42,11 +42,13 @@ public class SalesReportService {
         KpiData curKpi = parseKpiRow(curKpiRow);
         KpiData prevKpi = parseKpiRow(prevKpiRow);
 
-        // Doanh thu theo nguồn cho 2 kỳ để tính KPI nguồn (Tái sử dụng kết quả truy vấn cho biểu đồ bên dưới)
+        // Doanh thu & số đơn theo nguồn cho 2 kỳ để tính KPI nguồn (Tái sử dụng kết quả truy vấn cho biểu đồ bên dưới)
         List<SalesOrderRepository.GroupAggregate> curSourceRows = salesOrderRepo.getRevenueBySource(currentStart, currentEnd);
         List<SalesOrderRepository.GroupAggregate> prevSourceRows = salesOrderRepo.getRevenueBySource(prevStart, prevEnd);
         Map<String, Double> curSourceMap = toSourceRevenueMap(curSourceRows);
         Map<String, Double> prevSourceMap = toSourceRevenueMap(prevSourceRows);
+        Map<String, Long> curSourceOrderMap = toSourceOrderMap(curSourceRows);
+        Map<String, Long> prevSourceOrderMap = toSourceOrderMap(prevSourceRows);
 
         // Doanh thu & sản lượng theo ngành hàng (Máy móc, Phụ kiện, Sửa chữa)
         List<SalesOrderRepository.GroupAggregate> curCategoryRows = salesOrderRepo.getCategoryMix(currentStart, currentEnd);
@@ -55,7 +57,7 @@ public class SalesReportService {
         Map<String, CategoryStats> prevCategoryMap = toCategoryStatsMap(prevCategoryRows);
 
         // 3. Xây dựng KpiSection
-        KpiSection kpis = buildKpiSection(curKpi, prevKpi, curSourceMap, prevSourceMap, curCategoryMap, prevCategoryMap, window.periodUnit);
+        KpiSection kpis = buildKpiSection(curKpi, prevKpi, curSourceMap, prevSourceMap, curSourceOrderMap, prevSourceOrderMap, curCategoryMap, prevCategoryMap, window.periodUnit);
 
         // 4. Doanh thu theo ngày trong kỳ
         List<DailyRevenuePoint> dailyRevenue = buildDailyRevenue(currentStart, currentEnd, window.startDate, window.endDate);
@@ -63,8 +65,8 @@ public class SalesReportService {
         // 5. Top 10 Model bán chạy nhất
         List<TopModelItem> topModels = buildTopModels(currentStart, currentEnd);
 
-        // 6. Doanh thu theo Nguồn chốt chuẩn hoá (tái sử dụng curSourceRows)
-        List<SourceRevenueItem> revenueBySource = buildRevenueBySourceFromRows(curSourceRows, curKpi.netRevenue);
+        // 6. Xếp hạng Nguồn chốt chuẩn hoá theo số đơn hàng (tái sử dụng curSourceRows)
+        List<SourceRevenueItem> revenueBySource = buildRevenueBySourceFromRows(curSourceRows, curKpi.totalOrders);
 
         // 7. Các lát cắt biểu đồ cơ cấu (Donut / Pie)
         CategoryStats curMach = curCategoryMap.getOrDefault("Máy móc", new CategoryStats(curKpi.netRevenue, curKpi.soldMachineCount));
@@ -123,6 +125,14 @@ public class SalesReportService {
         return map;
     }
 
+    private Map<String, Long> toSourceOrderMap(List<SalesOrderRepository.GroupAggregate> list) {
+        Map<String, Long> map = new HashMap<>();
+        for (SalesOrderRepository.GroupAggregate item : list) {
+            map.put(item.getGroupName(), item.getOrderCount() != null ? item.getOrderCount() : 0L);
+        }
+        return map;
+    }
+
     private record CategoryStats(double netRevenue, long orderCount) {}
 
     private Map<String, CategoryStats> toCategoryStatsMap(List<SalesOrderRepository.GroupAggregate> list) {
@@ -135,6 +145,7 @@ public class SalesReportService {
 
     private KpiSection buildKpiSection(KpiData cur, KpiData prev,
                                        Map<String, Double> curSources, Map<String, Double> prevSources,
+                                       Map<String, Long> curSourceOrders, Map<String, Long> prevSourceOrders,
                                        Map<String, CategoryStats> curCats, Map<String, CategoryStats> prevCats,
                                        String unit) {
         double curAov = cur.totalOrders > 0 ? Math.round(cur.netRevenue / cur.totalOrders) : 0;
@@ -155,6 +166,9 @@ public class SalesReportService {
         CategoryStats curAcc = curCats.getOrDefault("Phụ kiện", new CategoryStats(0, 0));
         CategoryStats prevAcc = prevCats.getOrDefault("Phụ kiện", new CategoryStats(0, 0));
 
+        CategoryStats curPart = curCats.getOrDefault("Linh kiện", new CategoryStats(0, 0));
+        CategoryStats prevPart = prevCats.getOrDefault("Linh kiện", new CategoryStats(0, 0));
+
         CategoryStats curRep = curCats.getOrDefault("Dịch vụ sửa chữa", new CategoryStats(0, 0));
         CategoryStats prevRep = prevCats.getOrDefault("Dịch vụ sửa chữa", new CategoryStats(0, 0));
 
@@ -169,6 +183,8 @@ public class SalesReportService {
                 .machineOrders(createMetric((double) curMach.orderCount(), (double) prevMach.orderCount(), unit, false))
                 .accessoryRevenue(createMetric(curAcc.netRevenue(), prevAcc.netRevenue(), unit, true))
                 .accessoryOrders(createMetric((double) curAcc.orderCount(), (double) prevAcc.orderCount(), unit, false))
+                .partRevenue(createMetric(curPart.netRevenue(), prevPart.netRevenue(), unit, true))
+                .partOrders(createMetric((double) curPart.orderCount(), (double) prevPart.orderCount(), unit, false))
                 .repairRevenue(createMetric(curRep.netRevenue(), prevRep.netRevenue(), unit, true))
                 .repairOrders(createMetric((double) curRep.orderCount(), (double) prevRep.orderCount(), unit, false))
 
@@ -177,6 +193,12 @@ public class SalesReportService {
                 .facebookRevenue(createMetric(curSources.getOrDefault("Facebook", 0.0), prevSources.getOrDefault("Facebook", 0.0), unit, true))
                 .googleRevenue(createMetric(curSources.getOrDefault("Google", 0.0), prevSources.getOrDefault("Google", 0.0), unit, true))
                 .referralRevenue(createMetric(curSources.getOrDefault("Người quen giới thiệu", 0.0), prevSources.getOrDefault("Người quen giới thiệu", 0.0), unit, true))
+
+                .zaloOrders(createMetric((double) curSourceOrders.getOrDefault("Zalo", 0L), (double) prevSourceOrders.getOrDefault("Zalo", 0L), unit, false))
+                .tiktokOrders(createMetric((double) curSourceOrders.getOrDefault("TikTok", 0L), (double) prevSourceOrders.getOrDefault("TikTok", 0L), unit, false))
+                .facebookOrders(createMetric((double) curSourceOrders.getOrDefault("Facebook", 0L), (double) prevSourceOrders.getOrDefault("Facebook", 0L), unit, false))
+                .googleOrders(createMetric((double) curSourceOrders.getOrDefault("Google", 0L), (double) prevSourceOrders.getOrDefault("Google", 0L), unit, false))
+                .referralOrders(createMetric((double) curSourceOrders.getOrDefault("Người quen giới thiệu", 0L), (double) prevSourceOrders.getOrDefault("Người quen giới thiệu", 0L), unit, false))
 
                 .discountRate(createMetric(curDiscRate, prevDiscRate, unit, false))
                 .totalDiscount(createMetric(cur.totalDiscount, prev.totalDiscount, unit, true))
@@ -272,14 +294,15 @@ public class SalesReportService {
         return list;
     }
 
-    private List<SourceRevenueItem> buildRevenueBySourceFromRows(List<SalesOrderRepository.GroupAggregate> rows, double totalRevenue) {
+    private List<SourceRevenueItem> buildRevenueBySourceFromRows(List<SalesOrderRepository.GroupAggregate> rows, long totalOrders) {
         List<SourceRevenueItem> list = new ArrayList<>();
         for (SalesOrderRepository.GroupAggregate r : rows) {
-            double aov = r.getOrderCount() > 0 ? Math.round(r.getTotalRevenue() / r.getOrderCount()) : 0;
-            double share = totalRevenue > 0 ? (r.getTotalRevenue() / totalRevenue) * 100 : 0;
+            long orderCount = r.getOrderCount() != null ? r.getOrderCount() : 0L;
+            double aov = orderCount > 0 ? Math.round(r.getTotalRevenue() / orderCount) : 0;
+            double share = totalOrders > 0 ? ((double) orderCount / totalOrders) * 100 : 0;
             list.add(SourceRevenueItem.builder()
                     .source(r.getGroupName())
-                    .orderCount(r.getOrderCount())
+                    .orderCount(orderCount)
                     .revenue(r.getTotalRevenue())
                     .aov(aov)
                     .sharePct(Math.round(share * 10.0) / 10.0)
@@ -563,6 +586,7 @@ public class SalesReportService {
 
                 String catText = "Máy móc";
                 if ("ACCESSORY".equalsIgnoreCase(o.getOrderCategory())) catText = "Phụ kiện";
+                else if ("PART".equalsIgnoreCase(o.getOrderCategory())) catText = "Linh kiện";
                 else if ("REPAIR".equalsIgnoreCase(o.getOrderCategory())) catText = "Dịch vụ sửa chữa";
                 row.createCell(6).setCellValue(catText);
 

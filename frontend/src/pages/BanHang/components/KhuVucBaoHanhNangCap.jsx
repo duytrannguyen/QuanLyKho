@@ -5,7 +5,8 @@ import {
   parseCurrency,
   formatDate,
   getTodayDateString,
-  tinhNgayHetHanBaoHanh
+  tinhNgayHetHanBaoHanh,
+  isExternalWarranty
 } from '../../../utils/dinh_dang';
 
 export default function KhuVucBaoHanhNangCap({
@@ -37,8 +38,8 @@ export default function KhuVucBaoHanhNangCap({
     formData.warrantyOption === 'Khác' ? formData.customWarranty : formData.warrantyOption;
   const expiryDate = tinhNgayHetHanBaoHanh(baseDate, warrantyStr);
 
-  const isSpecialWarranty =
-    formData.warrantyOption === 'Bảo hành hãng' || formData.warrantyOption === 'Khác';
+  const isExternal = isExternalWarranty(formData.warrantyOption);
+  const isSpecialWarranty = isExternal || formData.warrantyOption === 'Khác';
 
   return (
     <div className="section-card">
@@ -53,7 +54,7 @@ export default function KhuVucBaoHanhNangCap({
             <label className="form-label text-secondary fw-semibold mb-0" style={{ fontSize: '0.75rem' }}>
               Gói bảo hành <span className="text-danger">*</span>
             </label>
-            {formData.warrantyOption !== 'Bảo hành hãng' && (
+            {!isExternal && (
               formData.isShipping && !formData.isDelivered ? (
                 <span className="text-warning fw-medium" style={{ fontSize: '0.72rem' }}>
                   ⏳ Kích hoạt khi khách nhận hàng
@@ -77,16 +78,19 @@ export default function KhuVucBaoHanhNangCap({
             <option value="BH phần cứng 9 tháng">BH phần cứng 9 tháng</option>
             <option value="BH phần cứng 12 tháng">BH phần cứng 12 tháng</option>
             <option value="Bảo hành hãng">Bảo hành hãng</option>
+            <option value="Bảo hành FPT">Bảo hành FPT</option>
+            <option value="Bảo hành TGDD">Bảo hành TGDD</option>
+            <option value="Bảo hành DMX">Bảo hành DMX</option>
             <option value="Không BH">Không BH</option>
             <option value="Khác">Khác (Tự nhập)</option>
           </select>
         </div>
 
         {/* Trường phụ thuộc của gói bảo hành */}
-        {formData.warrantyOption === 'Bảo hành hãng' && (
+        {isExternal && (
           <div className="col-md-6 col-12">
             <label className="form-label text-primary fw-bold mb-0.5" style={{ fontSize: '0.75rem' }}>
-              Hạn BH Hãng <span className="text-danger">*</span>
+              Hạn {formData.warrantyOption} <span className="text-danger">*</span>
             </label>
             <input
               type="date"

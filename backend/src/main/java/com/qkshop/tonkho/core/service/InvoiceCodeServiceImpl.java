@@ -2,6 +2,7 @@ package com.qkshop.tonkho.core.service;
 
 import com.qkshop.tonkho.accessory.AccessoryOrderRepository;
 import com.qkshop.tonkho.inventory.ClosedCycleRepository;
+import com.qkshop.tonkho.part.PartOrderRepository;
 import com.qkshop.tonkho.repair.RepairOrderRepository;
 import com.qkshop.tonkho.salesreport.SalesOrderRepository;
 import lombok.RequiredArgsConstructor;
@@ -34,12 +35,14 @@ public class InvoiceCodeServiceImpl implements InvoiceCodeService {
     private static final String PREFIX_MACHINE = "BM";
     private static final String PREFIX_ACCESSORY = "PK";
     private static final String PREFIX_REPAIR = "SC";
+    private static final String PREFIX_PART = "LK";
     private static final DateTimeFormatter DAY_MONTH_FORMATTER = DateTimeFormatter.ofPattern("ddMM");
 
     private final SalesOrderRepository salesOrderRepo;
     private final ClosedCycleRepository closedCycleRepo;
     private final AccessoryOrderRepository accessoryOrderRepo;
     private final RepairOrderRepository repairOrderRepo;
+    private final PartOrderRepository partOrderRepo;
 
     @Override
     @Transactional(readOnly = true)
@@ -110,6 +113,29 @@ public class InvoiceCodeServiceImpl implements InvoiceCodeService {
                     return new ArrayList<>(codes);
                 },
                 candidate -> (repairOrderRepo != null && repairOrderRepo.existsByOrderCode(candidate))
+                        || (salesOrderRepo != null && salesOrderRepo.existsByTransactionId(candidate))
+        );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public synchronized String generatePartInvoiceCode(LocalDateTime saleDate) {
+        LocalDateTime actualDate = saleDate != null ? saleDate : LocalDateTime.now();
+        LocalDateTime startOfMonth = actualDate.toLocalDate().withDayOfMonth(1).atStartOfDay();
+        LocalDateTime endOfMonth = startOfMonth.plusMonths(1);
+
+        return generateCode(
+                PREFIX_PART,
+                actualDate,
+                () -> {
+                    Set<String> codes = new HashSet<>();
+                    if (partOrderRepo != null) {
+                        List<String> list = partOrderRepo.findOrderCodesInMonth(startOfMonth, endOfMonth);
+                        if (list != null) codes.addAll(list);
+                    }
+                    return new ArrayList<>(codes);
+                },
+                candidate -> (partOrderRepo != null && partOrderRepo.existsByOrderCode(candidate))
                         || (salesOrderRepo != null && salesOrderRepo.existsByTransactionId(candidate))
         );
     }

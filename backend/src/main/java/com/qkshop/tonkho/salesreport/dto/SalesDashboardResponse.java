@@ -75,12 +75,20 @@ public class SalesDashboardResponse {
         private KpiMetric googleRevenue;       // Doanh thu Google
         private KpiMetric referralRevenue;     // Doanh thu Giới thiệu
 
+        private KpiMetric zaloOrders;          // Số đơn Zalo
+        private KpiMetric tiktokOrders;        // Số đơn TikTok
+        private KpiMetric facebookOrders;      // Số đơn Facebook
+        private KpiMetric googleOrders;        // Số đơn Google
+        private KpiMetric referralOrders;      // Số đơn Giới thiệu
+
         // Phân tách doanh thu riêng biệt theo Ngành hàng
         private KpiMetric machineRevenue;      // Doanh thu Máy móc (Laptop, PC)
         private KpiMetric accessoryRevenue;    // Doanh thu Phụ kiện bán lẻ
+        private KpiMetric partRevenue;         // Doanh thu Linh kiện bán lẻ
         private KpiMetric repairRevenue;       // Doanh thu Dịch vụ sửa chữa
         private KpiMetric machineOrders;       // Số máy bán hoàn tất
         private KpiMetric accessoryOrders;     // Số đơn phụ kiện
+        private KpiMetric partOrders;          // Số đơn linh kiện
         private KpiMetric repairOrders;        // Số đơn dịch vụ sửa chữa
 
         private KpiMetric discountRate;        // Tỷ lệ giảm giá (%)

@@ -83,9 +83,13 @@ export default function StepChonMay({ selectedConfigs, setSelectedConfigs, onNex
 
         platformsData.forEach(p => {
           let modelName = getFullModelName(p);
-          const brandPrefix = [selectedBrand?.brandName, ml.modelLineName].filter(Boolean).join(' ');
-          if (brandPrefix && !modelName.toLowerCase().includes((ml.modelLineName || '').toLowerCase())) {
-            modelName = `${brandPrefix} ${modelName}`.trim();
+          const brandName = (selectedBrand?.brandName || p.brandName || '').trim();
+          const mlName = (ml.modelLineName || p.modelLineName || '').trim();
+          if (mlName && !modelName.toLowerCase().includes(mlName.toLowerCase())) {
+            modelName = `${mlName} ${modelName}`.trim();
+          }
+          if (brandName && !modelName.toLowerCase().includes(brandName.toLowerCase())) {
+            modelName = `${brandName} ${modelName}`.trim();
           }
 
           if (p.configItems && p.configItems.length > 0) {
@@ -94,7 +98,8 @@ export default function StepChonMay({ selectedConfigs, setSelectedConfigs, onNex
               if (!seenKeys.has(uniqueKey)) {
                 seenKeys.add(uniqueKey);
                 const touchText = ci.touchFlag ? (ci.touchFlag === 'YES' ? 'Cảm ứng' : 'Không cảm ứng') : null;
-                const summary = ci.configName || [ci.cpuCode, ci.ramCode, ci.ssdCode, touchText, ci.screenSpec, ci.gpuCode].filter(Boolean).join(' / ');
+                const rawSummary = ci.configName || [ci.cpuCode, ci.ramCode, ci.ssdCode, touchText, ci.screenSpec, ci.gpuCode].filter(Boolean).join(' / ');
+                const summary = rawSummary.replace(/^[·\-–/|]+\s*/, '').trim();
                 flatConfigs.push({
                   ...ci,
                   uniqueKey,

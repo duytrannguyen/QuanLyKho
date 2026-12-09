@@ -121,7 +121,7 @@ public class RepairOrder {
         this.createdAt = LocalDateTime.now();
         this.updatedAt = LocalDateTime.now();
         if (this.status == null || this.status.isBlank()) {
-            this.status = "COMPLETED";
+            this.status = "RECEIVED";
         }
         if (this.intakeWarrantyType == null || this.intakeWarrantyType.isBlank()) {
             this.intakeWarrantyType = WARRANTY_TYPE_SERVICE_MACHINE;
