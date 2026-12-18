@@ -40,6 +40,7 @@ export const apiMayMoc = {
   bulkUpdateConfigAndPrice: (data) => axiosClient.put('/machines/bulk-config-price', data),
   delete: (serial) => axiosClient.delete(`/machines/${serial}`),
   searchHistory: (params) => axiosClient.get('/machines/searchHistory', { params, silent: true }),
+  exportHistoryExcel: (params) => axiosClient.get('/machines/history/export-excel', { params, responseType: 'blob', timeout: 300000 }),
   reopenExported: (serial, data) => axiosClient.post(`/machines/${serial}/reopen-exported`, data),
   downloadExcelTemplate: (data) => axiosClient.post('/machines/bulk/excel-template', data, { responseType: 'blob' }),
 };
@@ -200,7 +201,7 @@ export const apiDonShip = {
 export const salesReportApi = {
   getDashboard: (params) => axiosClient.get('/sales-report/dashboard', { params, silent: true }),
   rebuild: () => axiosClient.post('/sales-report/rebuild'),
-  exportExcel: (params) => axiosClient.get('/sales-report/export-excel', { params, responseType: 'blob' }),
+  exportExcel: (params) => axiosClient.get('/sales-report/export-excel', { params, responseType: 'blob', timeout: 300000 }),
 };
 
 export const crmApi = {
@@ -210,7 +211,7 @@ export const crmApi = {
   updateCustomer: (id, payload) => axiosClient.put(`/crm/customers/${id}`, payload),
   getCareNotes: (id, params) => axiosClient.get(`/crm/customers/${id}/care-notes`, { params, silent: true }),
   addCareNote: (id, payload) => axiosClient.post(`/crm/customers/${id}/care-notes`, payload),
-  exportExcel: (params) => axiosClient.get('/crm/customers/export-excel', { params, responseType: 'blob' }),
+  exportExcel: (params) => axiosClient.get('/crm/customers/export-excel', { params, responseType: 'blob', timeout: 300000 }),
   getCustomerOrders: (id, params) => axiosClient.get(`/crm/customers/${id}/orders`, { params, silent: true }),
   getOrder: (id) => axiosClient.get(`/crm/orders/${id}`, { silent: true }),
   getUnlinkedOrders: (params) => axiosClient.get('/crm/unlinked-orders', { params, silent: true }),
@@ -219,7 +220,7 @@ export const crmApi = {
   getExpiredWarrantySummary: () => axiosClient.get('/crm/expired-warranty/summary', { silent: true }),
   getExpiredWarrantyBrands: () => axiosClient.get('/crm/expired-warranty/brands', { silent: true }),
   getExpiredWarrantyOrders: (params) => axiosClient.get('/crm/expired-warranty/orders', { params, silent: true }),
-  exportExpiredWarrantyExcel: (params) => axiosClient.get('/crm/expired-warranty/export-excel', { params, responseType: 'blob' }),
+  exportExpiredWarrantyExcel: (params) => axiosClient.get('/crm/expired-warranty/export-excel', { params, responseType: 'blob', timeout: 300000 }),
 };
 
 export const apiBanHang = {

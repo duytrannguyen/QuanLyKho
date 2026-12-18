@@ -17,6 +17,7 @@ import com.qkshop.tonkho.inspection.InspectionRequestStatus;
 import com.qkshop.tonkho.inspection.InspectionRequestType;
 import com.qkshop.tonkho.inspection.dto.InspectionRequest;
 import com.qkshop.tonkho.sale.SalesConfig;
+import com.qkshop.tonkho.sale.SalesConfigRepository;
 import com.qkshop.tonkho.user.UserRepository;
 import com.qkshop.tonkho.core.StateTransitionService;
 import com.qkshop.tonkho.core.enums.CloseType;
@@ -28,6 +29,7 @@ import com.qkshop.tonkho.catalog.CatalogService;
 import com.qkshop.tonkho.catalog.ModelLine;
 import com.qkshop.tonkho.catalog.Platform;
 import com.qkshop.tonkho.catalog.VariantV2;
+import com.qkshop.tonkho.catalog.VariantV2Repository;
 import com.qkshop.tonkho.log.EventLog;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -65,6 +67,8 @@ public class MachineService {
     private final StateTransitionService stateTransitionService;
     private final CatalogService catalogService;
     private final com.qkshop.tonkho.catalog.BrandRepository brandRepository;
+    private final SalesConfigRepository salesConfigRepository;
+    private final VariantV2Repository variantV2Repository;
     private final com.qkshop.tonkho.log.EventLogRepository eventLogRepository;
     private final com.qkshop.tonkho.salesreport.SalesOrderRepository salesOrderRepository;
     private final PlatformTransactionManager transactionManager;
@@ -100,6 +104,33 @@ public class MachineService {
      */
     @Transactional(readOnly = true)
     public Page<ClosedCycleDTO> searchHistory(String query, String brand, String segment, String status, int page, int size) {
+        List<ClosedCycleDTO> filtered = filterHistory(query, brand, segment, status);
+        int start = (int) PageRequest.of(page, size).getOffset();
+        start = Math.min(start, filtered.size());
+        int end = Math.min(start + size, filtered.size());
+        return new PageImpl<>(filtered.subList(start, end), PageRequest.of(page, size), filtered.size());
+    }
+
+    /**
+     * Xuất TOÀN BỘ lịch sử mã máy khớp bộ lọc ra Excel (không phân trang).
+     *
+     * @param dateField INTAKE = lọc theo ngày nhập, CLOSED (mặc định) = lọc theo ngày xuất/đóng
+     */
+    @Transactional(readOnly = true)
+    public org.springframework.core.io.ByteArrayResource exportHistoryExcel(String query, String brand, String segment, String status,
+                                                                           java.time.LocalDate from, java.time.LocalDate to,
+                                                                           String dateField, String columns) {
+        com.qkshop.tonkho.core.export.ExcelExportHelper.validateRange(from, to);
+        List<ClosedCycleDTO> rows = filterHistory(query, brand, segment, status).stream()
+                .filter(d -> com.qkshop.tonkho.core.export.ExcelExportHelper.inRange(
+                        MachineHistoryExcelColumns.dateOf(d, dateField), from, to))
+                .collect(Collectors.toList());
+        return com.qkshop.tonkho.core.export.ExcelExportHelper.build(
+                "Lich_Su_Ma_May", MachineHistoryExcelColumns.CATALOG, columns, rows);
+    }
+
+    /** Lọc lịch sử mã máy (dùng chung cho tìm kiếm phân trang và xuất Excel). */
+    private List<ClosedCycleDTO> filterHistory(String query, String brand, String segment, String status) {
         List<ClosedCycleDTO> combined = new ArrayList<>();
         Map<String, String> brandMap = brandRepository.findAll().stream()
                 .filter(b -> b.getBrandId() != null && b.getBrandName() != null)
@@ -411,10 +442,7 @@ public class MachineService {
             })
             .collect(Collectors.toList());
 
-        int start = (int) PageRequest.of(page, size).getOffset();
-        start = Math.min(start, filtered.size());
-        int end = Math.min(start + size, filtered.size());
-        return new PageImpl<>(filtered.subList(start, end), PageRequest.of(page, size), filtered.size());
+        return filtered;
     }
 
     // ==================== CREATE ====================
@@ -541,15 +569,20 @@ public class MachineService {
         List<SerialRegistry> registriesToSave = new ArrayList<>();
         List<EventLog> eventLogs = new ArrayList<>();
         List<String> updatedSerials = new ArrayList<>();
+        Set<SalesConfig> oldConfigsToCheck = new LinkedHashSet<>();
         SalesConfig effectiveConfig = target != null ? target.config() : null;
 
         for (ActiveInventory ai : matchedInventories) {
-            String oldConfigName = ai.getConfig() != null ? ai.getConfig().getDisplayName() : "Chưa gán";
+            SalesConfig oldConfig = ai.getConfig();
+            String oldConfigName = oldConfig != null ? oldConfig.getDisplayName() : "Chưa gán";
             BigDecimal oldPrice = ai.getSalePrice();
 
             if (target != null) {
                 ai.setConfig(target.config());
                 ai.setSourceModelText(target.cleanedModelText());
+                if (oldConfig != null && !oldConfig.getConfigId().equals(target.config().getConfigId())) {
+                    oldConfigsToCheck.add(oldConfig);
+                }
 
                 SerialRegistry sr = registryMap.get(ai.getSerialKey());
                 if (sr != null) {
@@ -583,6 +616,9 @@ public class MachineService {
         }
 
         activeInventoryRepository.saveAll(matchedInventories);
+        for (SalesConfig oldConfig : oldConfigsToCheck) {
+            deactivateOrphanedConfigAndVariant(oldConfig);
+        }
         if (!registriesToSave.isEmpty()) {
             serialRegistryRepository.saveAll(registriesToSave);
         }
@@ -890,6 +926,7 @@ public class MachineService {
             }
         }
 
+        SalesConfig replacedOldConfig = null;
         if (updates.containsKey("brand") && updates.containsKey("modelFull") && updates.containsKey("cpu")) {
             String brandName = updates.get("brand") != null ? updates.get("brand").toString() : "";
             String productLine = updates.get("productLine") != null ? updates.get("productLine").toString() : "";
@@ -902,23 +939,114 @@ public class MachineService {
             String touch = updates.get("touchscreen") != null ? updates.get("touchscreen").toString() : "";
             String screenSize = updates.get("screenSize") != null ? updates.get("screenSize").toString() : "";
 
-            ResolvedCatalogTarget target = resolveTargetConfig(
-                    brandName, productLine, segmentStr, modelFull,
-                    cpu, gpu, ram, ssd, touch, screenSize, false
-            );
+            if (!isConfigUnchanged(ai, brandName, productLine, segmentStr, modelFull, cpu, gpu, ram, ssd, touch, screenSize)) {
+                SalesConfig oldConfig = ai.getConfig();
+                ResolvedCatalogTarget target = resolveTargetConfig(
+                        brandName, productLine, segmentStr, modelFull,
+                        cpu, gpu, ram, ssd, touch, screenSize, false
+                );
 
-            ai.setConfig(target.config());
-            ai.setSourceModelText(target.cleanedModelText());
+                ai.setConfig(target.config());
+                ai.setSourceModelText(target.cleanedModelText());
+                if (oldConfig != null && !oldConfig.getConfigId().equals(target.config().getConfigId())) {
+                    replacedOldConfig = oldConfig;
+                }
 
-            serialRegistryRepository.findBySerialKey(key).ifPresent(sr -> {
-                sr.setCurrentConfig(target.config());
-                sr.setBrandId(target.brand().getBrandId());
-                serialRegistryRepository.save(sr);
-            });
+                serialRegistryRepository.findBySerialKey(key).ifPresent(sr -> {
+                    sr.setCurrentConfig(target.config());
+                    sr.setBrandId(target.brand().getBrandId());
+                    serialRegistryRepository.save(sr);
+                });
+            }
         }
 
         activeInventoryRepository.save(ai);
+        if (replacedOldConfig != null) {
+            deactivateOrphanedConfigAndVariant(replacedOldConfig);
+        }
         return ai;
+    }
+
+    private boolean isConfigUnchanged(
+            ActiveInventory ai,
+            String brandName,
+            String productLine,
+            String segmentStr,
+            String modelFull,
+            String cpu,
+            String gpu,
+            String ram,
+            String ssd,
+            String touch,
+            String screenSize) {
+        if (ai == null || ai.getConfig() == null || ai.getConfig().getVariant() == null
+                || ai.getConfig().getVariant().getPlatform() == null
+                || ai.getConfig().getVariant().getPlatform().getModelLine() == null
+                || ai.getConfig().getVariant().getPlatform().getModelLine().getBrand() == null) {
+            return false;
+        }
+        SalesConfig cfg = ai.getConfig();
+        VariantV2 var = cfg.getVariant();
+        Platform plat = var.getPlatform();
+        ModelLine ml = plat.getModelLine();
+        Brand br = ml.getBrand();
+
+        String curBrand = br.getBrandName() != null ? br.getBrandName().trim() : "";
+        String curLine = ml.getModelLineName() != null ? ml.getModelLineName().trim() : "";
+        String curPlatform = plat.getPlatformCode() != null ? plat.getPlatformCode().trim() : "";
+        String curCpu = catalogService.normalizeCpuCode(var.getCpuCode());
+        String newCpu = catalogService.normalizeCpuCode(cpu);
+        String curGpu = normalizeOptionalSpec(var.getGpuCode(), true);
+        String newGpu = normalizeOptionalSpec(gpu, true);
+        String curRam = cfg.getRamCode() != null ? cfg.getRamCode().trim() : "";
+        String newRam = (ram == null || ram.isBlank()) ? "Chưa rõ" : ram.trim();
+        String curSsd = cfg.getSsdCode() != null ? cfg.getSsdCode().trim() : "";
+        String newSsd = (ssd == null || ssd.isBlank()) ? "Chưa rõ" : ssd.trim();
+        String curTouch = "YES".equalsIgnoreCase(var.getTouchFlag()) ? "YES" : "NO";
+        String tUpper = touch != null ? touch.trim().toUpperCase() : "";
+        String newTouch = (tUpper.equals("YES") || (tUpper.contains("CẢM ỨNG") && !tUpper.contains("KHÔNG"))) ? "YES" : "NO";
+        String curScreen = normalizeOptionalSpec(var.getScreenSize(), false);
+        String newScreen = normalizeOptionalSpec(screenSize, false);
+
+        return curBrand.equalsIgnoreCase(brandName != null ? brandName.trim() : "")
+                && curLine.equalsIgnoreCase(productLine != null ? productLine.trim() : "")
+                && curPlatform.equalsIgnoreCase(catalogService.cleanModelString(modelFull))
+                && curCpu.equalsIgnoreCase(newCpu)
+                && curGpu.equalsIgnoreCase(newGpu)
+                && curRam.equalsIgnoreCase(newRam)
+                && curSsd.equalsIgnoreCase(newSsd)
+                && curTouch.equals(newTouch)
+                && curScreen.equalsIgnoreCase(newScreen);
+    }
+
+    private String normalizeOptionalSpec(String val, boolean isGpu) {
+        if (val == null) return "";
+        String s = val.trim().replaceAll("\\s+", " ");
+        if (s.isEmpty() || "N/A".equalsIgnoreCase(s)) return "";
+        if (isGpu && "ONBOARD".equalsIgnoreCase(s)) return "";
+        return s;
+    }
+
+    private void deactivateOrphanedConfigAndVariant(SalesConfig oldConfig) {
+        if (oldConfig == null || oldConfig.getConfigId() == null) {
+            return;
+        }
+        long remainingActive = activeInventoryRepository.countByConfig_ConfigIdAndStateNot(
+                oldConfig.getConfigId(), CycleState.CLOSED);
+        if (remainingActive == 0 && Boolean.TRUE.equals(oldConfig.getActive())) {
+            oldConfig.setActive(false);
+            salesConfigRepository.save(oldConfig);
+        }
+
+        VariantV2 oldVariant = oldConfig.getVariant();
+        if (oldVariant != null && oldVariant.getVariantId() != null) {
+            List<SalesConfig> activeConfigs = salesConfigRepository.findByVariant_VariantIdAndActiveTrue(
+                    oldVariant.getVariantId());
+            if (activeConfigs.isEmpty() && Boolean.TRUE.equals(oldVariant.getActive())) {
+                oldVariant.setActive(false);
+                variantV2Repository.save(oldVariant);
+            }
+        }
     }
 
     private void closeOpenInspectionRequests(String cycleId, String actor) {

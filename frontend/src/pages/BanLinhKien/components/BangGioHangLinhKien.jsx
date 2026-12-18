@@ -1,9 +1,33 @@
 import React, { useState } from 'react';
-import { ShoppingCart, Minus, Plus, Trash2, Barcode } from 'lucide-react';
+import {
+  ShoppingCart,
+  Minus,
+  Plus,
+  Trash2,
+  Barcode,
+  ShieldCheck,
+  Tag,
+  Package,
+  Sparkles,
+  FileText,
+} from 'lucide-react';
 import { formatCurrency } from '../../../utils/dinh_dang';
 
+const PART_CATEGORIES = [
+  { code: 'RAM', label: 'RAM' },
+  { code: 'SSD', label: 'SSD' },
+  { code: 'HDD', label: 'HDD' },
+  { code: 'PIN', label: 'Pin' },
+  { code: 'MAN', label: 'Màn hình' },
+  { code: 'PHIM', label: 'Bàn phím' },
+  { code: 'SAC', label: 'Sạc' },
+  { code: 'FAN', label: 'Quạt' },
+  { code: 'MAIN', label: 'Main' },
+  { code: 'KHAC', label: 'Khác' },
+];
+
 function tinhNgayHetHanNgan(saleDateStr, warrantyValue, warrantyUnit, isShipping) {
-  if (isShipping) return 'Khi nhận hàng';
+  if (isShipping) return 'Kích hoạt khi nhận';
   const val = parseInt(warrantyValue, 10) || 0;
   if (val <= 0) return 'Không BH';
 
@@ -21,7 +45,7 @@ function tinhNgayHetHanNgan(saleDateStr, warrantyValue, warrantyUnit, isShipping
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const yyyy = d.getFullYear();
-  return `→ ${dd}/${mm}/${yyyy}`;
+  return `đến ${dd}/${mm}/${yyyy}`;
 }
 
 export default function BangGioHangLinhKien({
@@ -32,277 +56,486 @@ export default function BangGioHangLinhKien({
   onRemoveItem,
   onChangePriceTier,
 }) {
-  const [expandedSkus, setExpandedSkus] = useState({});
+  const [expandedKeys, setExpandedKeys] = useState({});
 
-  const toggleExtra = (sku) => {
-    setExpandedSkus((prev) => ({ ...prev, [sku]: !prev[sku] }));
+  const toggleExtra = (itemKey) => {
+    setExpandedKeys((prev) => ({ ...prev, [itemKey]: !prev[itemKey] }));
   };
 
-  const totalQty = cartItems.reduce((sum, it) => sum + (it.quantity || 0), 0);
+  const totalQty = cartItems.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
+  const externalCount = cartItems.filter((it) => it.isCustom).length;
+  const subTotal = cartItems.reduce(
+    (sum, it) => sum + (Number(it.unitPrice) || 0) * (Number(it.quantity) || 1),
+    0
+  );
 
   return (
     <div className="card shadow-sm border-0">
-      <div className="card-header bg-white border-bottom py-2 px-3 d-flex align-items-center justify-content-between">
+      {/* HEADER GIỎ HÀNG */}
+      <div className="card-header bg-white border-bottom py-2.5 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div className="d-flex align-items-center gap-2">
-          <ShoppingCart className="text-primary" size={18} />
-          <h6 className="fw-bold m-0 text-dark">Giỏ Hàng Linh Kiện</h6>
+          <div className="bg-primary bg-opacity-10 text-primary p-1.5 rounded-2 d-flex align-items-center justify-content-center">
+            <ShoppingCart size={17} />
+          </div>
+          <div>
+            <h6 className="fw-bold m-0 text-dark" style={{ fontSize: '14.5px' }}>
+              Giỏ Hàng Linh Kiện
+            </h6>
+          </div>
         </div>
-        <span className="badge bg-primary bg-opacity-10 text-primary px-2 py-1 fw-semibold">
-          {cartItems.length} mã • {totalQty} sp
-        </span>
+
+        <div className="d-flex align-items-center gap-1.5 flex-wrap">
+          {externalCount > 0 && (
+            <span
+              className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1 fw-semibold"
+              style={{ fontSize: '11.5px' }}
+            >
+              {externalCount} ngoài kho
+            </span>
+          )}
+          <span
+            className="badge bg-primary bg-opacity-10 text-primary px-2.5 py-1 fw-semibold"
+            style={{ fontSize: '12px' }}
+          >
+            {cartItems.length} dòng • {totalQty} SP
+          </span>
+        </div>
       </div>
 
+      {/* DANH SÁCH SẢN PHẨM TRONG GIỎ */}
       <div className="card-body p-0">
         {cartItems.length === 0 ? (
-          <div className="text-center py-4 px-3 bg-light bg-opacity-50">
-            <ShoppingCart size={28} className="text-secondary opacity-50 mb-2" />
-            <div className="text-muted fw-semibold small">Giỏ hàng đang trống</div>
+          <div className="text-center py-5 px-3 bg-light bg-opacity-50">
+            <div className="bg-white rounded-circle d-inline-flex p-3 shadow-sm mb-2">
+              <ShoppingCart size={28} className="text-secondary opacity-50" />
+            </div>
+            <div className="text-dark fw-semibold small mb-1">Giỏ hàng đang trống</div>
             <div className="text-muted" style={{ fontSize: '12px' }}>
-              Tìm kiếm hoặc bấm vào linh kiện phía trên để thêm nhanh vào đơn
+              Chọn linh kiện có sẵn ở khung trên hoặc bấm <strong>+ Ngoài kho</strong> để tự nhập trực tiếp vào hóa đơn
             </div>
           </div>
         ) : (
-          <div className="table-responsive">
-            <table className="table table-hover align-middle mb-0">
-              <thead className="table-light text-secondary" style={{ fontSize: '11.5px' }}>
-                <tr>
-                  <th className="ps-3 py-2 text-uppercase fw-semibold" style={{ minWidth: '190px' }}>Linh kiện</th>
-                  <th className="py-2 text-center text-uppercase fw-semibold" style={{ width: '98px' }}>SL</th>
-                  <th className="py-2 text-end text-uppercase fw-semibold" style={{ width: '132px' }}>Đơn giá</th>
-                  <th className="py-2 text-center text-uppercase fw-semibold" style={{ width: '136px' }}>Bảo hành</th>
-                  <th className="py-2 text-end text-uppercase fw-semibold" style={{ width: '115px' }}>Thành tiền</th>
-                  <th className="py-2 text-end pe-3" style={{ width: '66px' }}></th>
-                </tr>
-              </thead>
-              <tbody>
-                {cartItems.map((item) => {
-                  const hasUpgrade =
-                    Number(item.upgradePrice) > 0 &&
-                    Number(item.upgradePrice) !== Number(item.retailPrice);
-                  const hasExtra = !!(item.serialNumber?.trim() || item.note?.trim());
-                  const isExtraOpen = !!expandedSkus[item.sku];
-                  const expiryHint = tinhNgayHetHanNgan(
-                    saleDate,
-                    item.warrantyValue,
-                    item.warrantyUnit,
-                    isShipping
-                  );
+          <div className="d-flex flex-column divide-y">
+            {cartItems.map((item, idx) => {
+              const itemKey = item.cartKey || item.sku;
+              const isCustom = !!item.isCustom;
+              const hasUpgrade =
+                !isCustom &&
+                Number(item.upgradePrice) > 0 &&
+                Number(item.upgradePrice) !== Number(item.retailPrice);
+              const hasSerial = !!item.serialNumber?.trim();
+              const hasNote = !!item.note?.trim();
+              const hasExtra = hasSerial || hasNote;
+              const isExtraOpen = !!expandedKeys[itemKey];
+              const lineTotal = (Number(item.unitPrice) || 0) * (Number(item.quantity) || 1);
+              const warrantyVal = parseInt(item.warrantyValue, 10) || 0;
+              const expiryHint = tinhNgayHetHanNgan(
+                saleDate,
+                item.warrantyValue,
+                item.warrantyUnit,
+                isShipping
+              );
 
-                  return (
-                    <React.Fragment key={item.sku}>
-                      <tr>
-                        {/* Cột 1: Tên + SKU + Badge */}
-                        <td className="ps-3 py-2">
-                          <div className="fw-semibold text-dark lh-sm" style={{ fontSize: '13.5px' }}>
-                            {item.name}
-                          </div>
-                          <div className="d-flex flex-wrap align-items-center gap-1 mt-1" style={{ fontSize: '11.5px' }}>
-                            <code className="text-muted">{item.sku}</code>
-                            <span className="text-muted">• Tồn {item.maxStock}</span>
-                            {item.serialNumber?.trim() && (
-                              <span className="badge bg-info-subtle text-info-emphasis border border-info border-opacity-25 px-1">
-                                SN: {item.serialNumber.trim()}
+              return (
+                <div
+                  key={itemKey}
+                  className={`p-3 ${idx > 0 ? 'border-top' : ''}`}
+                  style={{
+                    backgroundColor: isCustom ? '#fffdf5' : '#ffffff',
+                    borderLeft: isCustom ? '3px solid #f59e0b' : '3px solid transparent',
+                  }}
+                >
+                  {/* TẦNG 1: ĐỊNH DANH SẢN PHẨM + THÀNH TIỀN + XÓA */}
+                  <div className="d-flex align-items-start justify-content-between gap-2 mb-2.5">
+                    <div className="d-flex align-items-start gap-2 flex-grow-1 min-w-0">
+                      {/* Số thứ tự */}
+                      <span
+                        className={`badge rounded-circle d-inline-flex align-items-center justify-content-center flex-shrink-0 mt-0.5 ${
+                          isCustom
+                            ? 'bg-warning-subtle text-warning-emphasis border border-warning-subtle'
+                            : 'bg-light text-secondary border'
+                        }`}
+                        style={{ width: '24px', height: '24px', fontSize: '11.5px' }}
+                      >
+                        {idx + 1}
+                      </span>
+
+                      <div className="flex-grow-1 min-w-0">
+                        {isCustom ? (
+                          <div className="d-flex flex-column gap-1.5">
+                            <div className="d-flex flex-column flex-sm-row gap-1.5">
+                              <select
+                                className="form-select form-select-sm bg-white fw-semibold text-secondary flex-shrink-0"
+                                style={{ width: '115px', fontSize: '12.5px' }}
+                                value={item.category || 'KHAC'}
+                                onChange={(e) => onUpdateItem(itemKey, { category: e.target.value })}
+                                title="Loại linh kiện"
+                              >
+                                {PART_CATEGORIES.map((c) => (
+                                  <option key={c.code} value={c.code}>
+                                    {c.label}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="text"
+                                className="form-control form-control-sm fw-semibold bg-white flex-grow-1"
+                                placeholder="Nhập tên linh kiện ngoài kho (VD: Quạt CPU ThinkPad T14, Cáp màn hình...)"
+                                value={item.name}
+                                autoFocus={!item.name}
+                                onChange={(e) => onUpdateItem(itemKey, { name: e.target.value })}
+                              />
+                            </div>
+                            <div className="d-flex flex-wrap align-items-center gap-1.5">
+                              <span
+                                className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle d-inline-flex align-items-center gap-1"
+                                style={{ fontSize: '11px' }}
+                              >
+                                <Sparkles size={11} /> Ngoài kho • Không trừ tồn
                               </span>
-                            )}
+                              {hasSerial && (
+                                <span
+                                  className="badge bg-info-subtle text-info-emphasis border border-info-subtle"
+                                  style={{ fontSize: '11px' }}
+                                >
+                                  SN: {item.serialNumber.trim()}
+                                </span>
+                              )}
+                              {hasNote && (
+                                <span
+                                  className="badge bg-light text-secondary border text-truncate"
+                                  style={{ fontSize: '11px', maxWidth: '220px' }}
+                                  title={item.note.trim()}
+                                >
+                                  Ghi chú: {item.note.trim()}
+                                </span>
+                              )}
+                            </div>
                           </div>
-                        </td>
-
-                        {/* Cột 2: Số lượng */}
-                        <td className="py-2 text-center">
-                          <div className="input-group input-group-sm mx-auto" style={{ width: '90px' }}>
-                            <button
-                              type="button"
-                              className="btn btn-light border px-1"
-                              onClick={() =>
-                                item.quantity > 1
-                                  ? onUpdateItem(item.sku, { quantity: item.quantity - 1 })
-                                  : onRemoveItem(item.sku)
-                              }
+                        ) : (
+                          <>
+                            <div
+                              className="fw-bold text-dark lh-sm"
+                              style={{ fontSize: '14px' }}
                             >
-                              <Minus size={13} />
-                            </button>
-                            <input
-                              type="text"
-                              className="form-control text-center fw-bold px-0 bg-white"
-                              value={item.quantity}
-                              readOnly
-                            />
-                            <button
-                              type="button"
-                              className="btn btn-light border px-1"
-                              disabled={item.quantity >= item.maxStock}
-                              title={
-                                item.quantity >= item.maxStock
-                                  ? `Tối đa tồn kho (${item.maxStock})`
-                                  : 'Tăng số lượng'
-                              }
-                              onClick={() =>
-                                onUpdateItem(item.sku, {
-                                  quantity: Math.min(item.maxStock, item.quantity + 1),
-                                })
-                              }
-                            >
-                              <Plus size={13} />
-                            </button>
-                          </div>
-                        </td>
+                              {item.name}
+                            </div>
+                            <div className="d-flex flex-wrap align-items-center gap-1.5 mt-1">
+                              {item.category && (
+                                <span
+                                  className="badge bg-light text-secondary border fw-medium"
+                                  style={{ fontSize: '10.5px' }}
+                                >
+                                  {item.category}
+                                </span>
+                              )}
+                              <code
+                                className="text-muted bg-light px-1.5 rounded"
+                                style={{ fontSize: '11px' }}
+                              >
+                                {item.sku}
+                              </code>
+                              <span
+                                className="text-success fw-medium d-inline-flex align-items-center gap-0.5"
+                                style={{ fontSize: '11.5px' }}
+                              >
+                                <Package size={11} /> Tồn: {item.maxStock}
+                              </span>
+                              {hasSerial && (
+                                <span
+                                  className="badge bg-info-subtle text-info-emphasis border border-info-subtle"
+                                  style={{ fontSize: '11px' }}
+                                >
+                                  SN: {item.serialNumber.trim()}
+                                </span>
+                              )}
+                              {hasNote && (
+                                <span
+                                  className="badge bg-light text-secondary border text-truncate"
+                                  style={{ fontSize: '11px', maxWidth: '200px' }}
+                                  title={item.note.trim()}
+                                >
+                                  {item.note.trim()}
+                                </span>
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
 
-                        {/* Cột 3: Đơn giá + Chuyển nhanh Lẻ/Ưu đãi */}
-                        <td className="py-2 text-end">
+                    {/* Thành tiền + Nút xóa */}
+                    <div className="d-flex align-items-center gap-2 flex-shrink-0">
+                      <div className="text-end">
+                        <div
+                          className="fw-bold text-primary lh-1 text-nowrap"
+                          style={{ fontSize: '15px' }}
+                        >
+                          {formatCurrency(lineTotal)} <span style={{ fontSize: '12px' }}>đ</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-sm p-1.5 border-0 rounded-2 text-danger bg-danger bg-opacity-10"
+                        title="Xóa linh kiện khỏi giỏ"
+                        onClick={() => onRemoveItem(itemKey)}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* TẦNG 2: THANH THÔNG SỐ (SỐ LƯỢNG • ĐƠN GIÁ • BẢO HÀNH • TEM/GHI CHÚ) */}
+                  <div className="ps-0 ps-sm-4">
+                    <div className="row g-2 align-items-end">
+                      {/* 1. Số lượng */}
+                      <div className="col-5 col-sm-auto">
+                        <label
+                          className="form-label text-muted fw-semibold mb-1 d-block text-uppercase"
+                          style={{ fontSize: '10.5px', letterSpacing: '0.3px' }}
+                        >
+                          Số lượng
+                        </label>
+                        <div className="input-group input-group-sm" style={{ width: '100px' }}>
+                          <button
+                            type="button"
+                            className="btn btn-light border px-1.5"
+                            onClick={() =>
+                              item.quantity > 1
+                                ? onUpdateItem(itemKey, { quantity: item.quantity - 1 })
+                                : onRemoveItem(itemKey)
+                            }
+                            title="Giảm số lượng"
+                          >
+                            <Minus size={13} />
+                          </button>
                           <input
                             type="text"
                             inputMode="numeric"
-                            className="form-control form-control-sm text-end fw-semibold"
-                            value={formatCurrency(item.unitPrice)}
+                            className="form-control text-center fw-bold px-1 bg-white"
+                            value={item.quantity}
                             onChange={(e) => {
                               const raw = e.target.value.replace(/\D/g, '');
-                              onUpdateItem(item.sku, {
-                                unitPrice: raw ? parseInt(raw, 10) : 0,
-                                priceTier: 'CUSTOM',
-                              });
+                              if (!raw) return;
+                              const parsed = Math.max(1, parseInt(raw, 10) || 1);
+                              const nextQty = isCustom
+                                ? parsed
+                                : Math.min(item.maxStock || parsed, parsed);
+                              onUpdateItem(itemKey, { quantity: nextQty });
                             }}
                           />
+                          <button
+                            type="button"
+                            className="btn btn-light border px-1.5"
+                            disabled={!isCustom && item.quantity >= item.maxStock}
+                            title={
+                              !isCustom && item.quantity >= item.maxStock
+                                ? `Tối đa tồn kho (${item.maxStock})`
+                                : 'Tăng số lượng'
+                            }
+                            onClick={() =>
+                              onUpdateItem(itemKey, {
+                                quantity: isCustom
+                                  ? item.quantity + 1
+                                  : Math.min(item.maxStock, item.quantity + 1),
+                              })
+                            }
+                          >
+                            <Plus size={13} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* 2. Đơn giá */}
+                      <div className="col-7 col-sm">
+                        <div className="d-flex align-items-center justify-content-between mb-1">
+                          <label
+                            className="form-label text-muted fw-semibold m-0 text-uppercase d-flex align-items-center gap-1"
+                            style={{ fontSize: '10.5px', letterSpacing: '0.3px' }}
+                          >
+                            <Tag size={10} /> Đơn giá
+                          </label>
                           {hasUpgrade && (
-                            <div className="d-flex justify-content-end gap-1 mt-1">
+                            <div className="d-inline-flex gap-1">
                               <button
                                 type="button"
-                                className={`btn py-0 px-1 border ${
+                                className={`btn py-0 px-1.5 border ${
                                   item.priceTier === 'RETAIL'
                                     ? 'btn-primary border-primary'
                                     : 'btn-light text-muted'
                                 }`}
-                                style={{ fontSize: '10.5px', lineHeight: 1.4 }}
-                                onClick={() => onChangePriceTier(item.sku, 'RETAIL')}
+                                style={{ fontSize: '10px', lineHeight: 1.4 }}
+                                onClick={() => onChangePriceTier(itemKey, 'RETAIL')}
                               >
-                                Lẻ
+                                Giá lẻ
                               </button>
                               <button
                                 type="button"
-                                className={`btn py-0 px-1 border ${
+                                className={`btn py-0 px-1.5 border ${
                                   item.priceTier === 'UPGRADE'
                                     ? 'btn-success border-success'
                                     : 'btn-light text-muted'
                                 }`}
-                                style={{ fontSize: '10.5px', lineHeight: 1.4 }}
-                                onClick={() => onChangePriceTier(item.sku, 'UPGRADE')}
+                                style={{ fontSize: '10px', lineHeight: 1.4 }}
+                                onClick={() => onChangePriceTier(itemKey, 'UPGRADE')}
                               >
                                 Ưu đãi
                               </button>
                             </div>
                           )}
-                        </td>
+                        </div>
+                        <div className="input-group input-group-sm">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            className="form-control text-end fw-semibold bg-white"
+                            value={formatCurrency(item.unitPrice)}
+                            onChange={(e) => {
+                              const raw = e.target.value.replace(/\D/g, '');
+                              onUpdateItem(itemKey, {
+                                unitPrice: raw ? parseInt(raw, 10) : 0,
+                                priceTier: 'CUSTOM',
+                              });
+                            }}
+                            placeholder="0"
+                          />
+                          <span className="input-group-text bg-light text-muted px-2">đ</span>
+                        </div>
+                      </div>
 
-                        {/* Cột 4: Bảo hành */}
-                        <td className="py-2 text-center">
-                          <div className="input-group input-group-sm mx-auto" style={{ width: '124px' }}>
-                            <input
-                              type="number"
-                              min="0"
-                              className="form-control text-center fw-semibold px-1"
-                              placeholder="0"
-                              value={item.warrantyValue === 0 ? '0' : (item.warrantyValue ?? '')}
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                const num = raw === '' ? 0 : Math.max(0, parseInt(raw, 10) || 0);
-                                onUpdateItem(item.sku, { warrantyValue: num });
-                              }}
-                            />
-                            <select
-                              className="form-select px-1 bg-light"
-                              style={{ maxWidth: '68px', fontSize: '12px' }}
-                              value={item.warrantyUnit || 'THANG'}
-                              onChange={(e) =>
-                                onUpdateItem(item.sku, { warrantyUnit: e.target.value })
-                              }
-                            >
-                              <option value="NGAY">Ngày</option>
-                              <option value="THANG">Tháng</option>
-                              <option value="NAM">Năm</option>
-                            </select>
-                          </div>
-                          <div
-                            className={`mt-1 ${
-                              (parseInt(item.warrantyValue, 10) || 0) > 0
-                                ? 'text-success'
-                                : 'text-muted'
+                      {/* 3. Bảo hành */}
+                      <div className="col-7 col-sm">
+                        <div className="d-flex align-items-center justify-content-between mb-1 gap-1">
+                          <label
+                            className="form-label text-muted fw-semibold m-0 text-uppercase d-flex align-items-center gap-1"
+                            style={{ fontSize: '10.5px', letterSpacing: '0.3px' }}
+                          >
+                            <ShieldCheck size={11} /> Bảo hành
+                          </label>
+                          <span
+                            className={`text-truncate ${
+                              warrantyVal > 0 ? 'text-success fw-semibold' : 'text-muted'
                             }`}
                             style={{ fontSize: '10.5px' }}
+                            title={expiryHint}
                           >
                             {expiryHint}
-                          </div>
-                        </td>
+                          </span>
+                        </div>
+                        <div className="input-group input-group-sm">
+                          <input
+                            type="number"
+                            min="0"
+                            className="form-control text-center fw-semibold bg-white px-1.5"
+                            style={{ maxWidth: '64px' }}
+                            placeholder="0"
+                            value={item.warrantyValue === 0 ? '0' : (item.warrantyValue ?? '')}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const num = raw === '' ? 0 : Math.max(0, parseInt(raw, 10) || 0);
+                              onUpdateItem(itemKey, { warrantyValue: num });
+                            }}
+                          />
+                          <select
+                            className="form-select bg-light fw-medium px-2"
+                            style={{ fontSize: '12px' }}
+                            value={item.warrantyUnit || 'THANG'}
+                            onChange={(e) =>
+                              onUpdateItem(itemKey, { warrantyUnit: e.target.value })
+                            }
+                          >
+                            <option value="NGAY">Ngày</option>
+                            <option value="THANG">Tháng</option>
+                            <option value="NAM">Năm</option>
+                          </select>
+                        </div>
+                      </div>
 
-                        {/* Cột 5: Thành tiền */}
-                        <td className="py-2 text-end fw-bold text-primary" style={{ fontSize: '13.5px' }}>
-                          {formatCurrency((item.unitPrice || 0) * (item.quantity || 1))}đ
-                        </td>
+                      {/* 4. Nút mở Tem/Serial & Ghi chú */}
+                      <div className="col-5 col-sm-auto">
+                        <label
+                          className="form-label text-muted fw-semibold mb-1 d-block text-uppercase"
+                          style={{ fontSize: '10.5px', letterSpacing: '0.3px' }}
+                        >
+                          Chi tiết
+                        </label>
+                        <button
+                          type="button"
+                          className={`btn btn-sm w-100 d-inline-flex align-items-center justify-content-center gap-1.5 fw-medium border ${
+                            isExtraOpen
+                              ? 'btn-info text-white border-info'
+                              : hasExtra
+                              ? 'bg-info-subtle text-info-emphasis border-info-subtle'
+                              : 'btn-light text-secondary'
+                          }`}
+                          style={{ fontSize: '12px', height: '31px' }}
+                          onClick={() => toggleExtra(itemKey)}
+                          title="Nhập Serial / Tem bảo hành & ghi chú riêng cho linh kiện"
+                        >
+                          <Barcode size={14} />
+                          <span>Tem / Ghi chú</span>
+                        </button>
+                      </div>
+                    </div>
 
-                        {/* Cột 6: Tem/SN & Xóa */}
-                        <td className="py-2 text-end pe-3">
-                          <div className="d-inline-flex gap-1">
-                            <button
-                              type="button"
-                              className={`btn btn-sm p-1 border-0 rounded-2 ${
-                                isExtraOpen || hasExtra
-                                  ? 'bg-info bg-opacity-10 text-info-emphasis'
-                                  : 'text-secondary bg-light'
-                              }`}
-                              title="Nhập Serial / Tem BH & ghi chú riêng"
-                              onClick={() => toggleExtra(item.sku)}
-                            >
-                              <Barcode size={15} />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm p-1 border-0 rounded-2 text-danger bg-danger bg-opacity-10"
-                              title="Xóa khỏi giỏ"
-                              onClick={() => onRemoveItem(item.sku)}
-                            >
-                              <Trash2 size={15} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-
-                      {/* Dòng phụ nhập Serial / Ghi chú: chỉ hiện khi bấm icon Barcode */}
-                      {isExtraOpen && (
-                        <tr className="bg-light bg-opacity-75">
-                          <td colSpan={6} className="px-3 py-2">
-                            <div className="row g-2 align-items-center">
-                              <div className="col-md-5">
-                                <input
-                                  type="text"
-                                  className="form-control form-control-sm bg-white"
-                                  placeholder="Số Serial / Mã tem bảo hành (tùy chọn)..."
-                                  value={item.serialNumber || ''}
-                                  onChange={(e) =>
-                                    onUpdateItem(item.sku, { serialNumber: e.target.value })
-                                  }
-                                />
-                              </div>
-                              <div className="col-md-7">
-                                <input
-                                  type="text"
-                                  className="form-control form-control-sm bg-white"
-                                  placeholder="Ghi chú riêng cho linh kiện này..."
-                                  value={item.note || ''}
-                                  onChange={(e) =>
-                                    onUpdateItem(item.sku, { note: e.target.value })
-                                  }
-                                />
-                              </div>
+                    {/* DÒNG MỞ RỘNG: SERIAL / TEM BH & GHI CHÚ RIÊNG */}
+                    {isExtraOpen && (
+                      <div className="mt-2.5 p-2.5 rounded-3 bg-light border border-light-subtle">
+                        <div className="row g-2">
+                          <div className="col-md-5">
+                            <div className="input-group input-group-sm">
+                              <span className="input-group-text bg-white text-muted border-end-0 px-2">
+                                <Barcode size={13} />
+                              </span>
+                              <input
+                                type="text"
+                                className="form-control border-start-0 ps-1 bg-white"
+                                placeholder="Số Serial / Mã tem BH..."
+                                value={item.serialNumber || ''}
+                                onChange={(e) =>
+                                  onUpdateItem(itemKey, { serialNumber: e.target.value })
+                                }
+                              />
                             </div>
-                          </td>
-                        </tr>
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
+                          </div>
+                          <div className="col-md-7">
+                            <div className="input-group input-group-sm">
+                              <span className="input-group-text bg-white text-muted border-end-0 px-2">
+                                <FileText size={13} />
+                              </span>
+                              <input
+                                type="text"
+                                className="form-control border-start-0 ps-1 bg-white"
+                                placeholder="Ghi chú riêng cho linh kiện này..."
+                                value={item.note || ''}
+                                onChange={(e) =>
+                                  onUpdateItem(itemKey, { note: e.target.value })
+                                }
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
+
+      {/* FOOTER TÓM TẮT NHANH */}
+      {cartItems.length > 0 && (
+        <div className="card-footer bg-light bg-opacity-75 border-top py-2 px-3 d-flex justify-content-between align-items-center small">
+          <span className="text-secondary">
+            Tổng cộng: <strong className="text-dark">{totalQty}</strong> sản phẩm ({cartItems.length} dòng)
+          </span>
+          <span className="text-secondary">
+            Tạm tính: <strong className="text-primary fs-6 ms-1">{formatCurrency(subTotal)} đ</strong>
+          </span>
+        </div>
+      )}
     </div>
   );
 }

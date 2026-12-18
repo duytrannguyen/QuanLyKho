@@ -14,6 +14,11 @@ import TabTongQuan from './components/TabTongQuan';
 import TabSanPham from './components/TabSanPham';
 import TabKhachHang from './components/TabKhachHang';
 import TabChatLuongDuLieu from './components/TabChatLuongDuLieu';
+import ModalTuyChonXuatExcel from '../../components/common/ModalTuyChonXuatExcel';
+import { COT_BAO_CAO_BAN_HANG } from '../../constants/cotXuatExcel';
+import { taiFileBlob, taoTenFileExcel } from '../../utils/taiFile';
+
+const MOC_KHA_DUNG = ['TODAY', 'LAST_7_DAYS', 'LAST_30_DAYS', 'THIS_MONTH', 'LAST_MONTH', 'THIS_YEAR', 'CUSTOM'];
 
 export default function TrangBaoCaoBanHang() {
   const { showToast, confirm } = useToast();
@@ -30,6 +35,7 @@ export default function TrangBaoCaoBanHang() {
   const [loading, setLoading] = useState(true);
   const [rebuilding, setRebuilding] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [showExport, setShowExport] = useState(false);
   const [error, setError] = useState(null);
 
   const fetchData = useCallback(async (selectedPreset, fromDate, toDate, silent = false) => {
@@ -86,29 +92,21 @@ export default function TrangBaoCaoBanHang() {
     }
   };
 
-  const handleExportExcel = async () => {
+  const handleExportExcel = () => setShowExport(true);
+
+  const handleConfirmExport = async ({ columns, filters, from, to }) => {
+    setExporting(true);
     try {
-      setExporting(true);
-      showToast('Đang kết xuất file Excel báo cáo doanh số...', 'primary');
-      const params = { preset };
-      if (preset === 'CUSTOM') {
-        if (customFrom) params.from = customFrom;
-        if (customTo) params.to = customTo;
-      }
-      const response = await salesReportApi.exportExcel(params);
-      const blob = response instanceof Blob ? response : new Blob([response.data || response]);
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', `Bao_Cao_Doanh_So_QKShop_${preset}.xlsx`);
-      document.body.appendChild(link);
-      link.click();
-      link.parentNode.removeChild(link);
-      window.URL.revokeObjectURL(url);
+      const res = await salesReportApi.exportExcel({
+        preset: 'CUSTOM',
+        from,
+        to,
+        category: filters.category || undefined,
+        shipping: filters.shipping || undefined,
+        columns: columns || undefined,
+      });
+      taiFileBlob(res, taoTenFileExcel('Bao_Cao_Doanh_So_QKShop'));
       showToast('Xuất file Excel báo cáo thành công!', 'success');
-    } catch (err) {
-      console.error('Lỗi xuất Excel báo cáo:', err);
-      showToast('Lỗi khi xuất file Excel: ' + (err?.response?.data?.userMessage || err.message), 'danger');
     } finally {
       setExporting(false);
     }
@@ -705,6 +703,45 @@ export default function TrangBaoCaoBanHang() {
         }
         .shadow-xs { box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
       `}} />
+
+      <ModalTuyChonXuatExcel
+        isOpen={showExport}
+        onClose={() => setShowExport(false)}
+        title="Xuất Excel báo cáo doanh số"
+        storageKey="baoCaoBanHang"
+        columns={COT_BAO_CAO_BAN_HANG}
+        filters={[
+          {
+            name: 'category',
+            label: 'Ngành hàng',
+            options: [
+              { value: '', label: 'Tất cả ngành hàng' },
+              { value: 'MACHINE', label: 'Máy móc' },
+              { value: 'ACCESSORY', label: 'Phụ kiện' },
+              { value: 'PART', label: 'Linh kiện' },
+              { value: 'REPAIR', label: 'Dịch vụ sửa chữa' },
+            ],
+          },
+          {
+            name: 'shipping',
+            label: 'Hình thức bán',
+            options: [
+              { value: '', label: 'Tất cả' },
+              { value: 'STORE', label: 'Tại cửa hàng' },
+              { value: 'SHIP', label: 'Đơn ship xa' },
+            ],
+          },
+        ]}
+        initialFilters={{ category: '', shipping: '' }}
+        dateConfig={{
+          fields: [{ value: 'SALE', label: 'Ngày bán / giao' }],
+          presets: MOC_KHA_DUNG,
+          required: true,
+          defaultPreset: MOC_KHA_DUNG.includes(preset) && preset !== 'CUSTOM' ? preset : 'THIS_MONTH',
+        }}
+        note="Cuối file có dòng TỔNG CỘNG cho các cột tiền."
+        onExport={handleConfirmExport}
+      />
     </div>
   );
 }

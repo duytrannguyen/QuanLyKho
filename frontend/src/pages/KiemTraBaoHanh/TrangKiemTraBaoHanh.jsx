@@ -824,8 +824,9 @@ export default function TrangKiemTraBaoHanh() {
                             const hasAnyWarranty = ord.items?.some(it =>
                               it.warrantyMonths > 0 || it.warrantyExpiry || (it.warrantyPeriod && !String(it.warrantyPeriod).toLowerCase().includes('không') && !String(it.warrantyPeriod).toLowerCase().includes('từ chối'))
                             );
-                            const isOrderCompleted = (ord.status || '').toUpperCase() === 'COMPLETED';
+                            const isOrderReturned = (ord.status || '').toUpperCase() === 'RETURNED';
                             const isOrderCancelled = (ord.status || '').toUpperCase() === 'CANCELLED';
+                            const isPendingShip = (ord.status || '').toUpperCase() === 'PENDING_SHIPPING' || (ord.isShipping && !ord.isDelivered);
 
                             return (
                               <tr
@@ -871,7 +872,19 @@ export default function TrangKiemTraBaoHanh() {
                                   </span>
                                 </td>
                                 <td className="py-3 text-center">
-                                  {hasValidWarranty ? (
+                                  {isOrderReturned ? (
+                                    <span className="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-2 py-1">
+                                      Đã hoàn trả (Hủy BH)
+                                    </span>
+                                  ) : isOrderCancelled ? (
+                                    <span className="badge bg-secondary-subtle text-secondary rounded-pill px-2 py-1">
+                                      Đã hủy đơn
+                                    </span>
+                                  ) : isPendingShip && !hasValidWarranty && hasAnyWarranty ? (
+                                    <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-2 py-1">
+                                      <Clock size={12} className="me-1 mb-1 d-inline" /> Chờ giao (Chưa tính BH)
+                                    </span>
+                                  ) : hasValidWarranty ? (
                                     <span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-2 py-1">
                                       <ShieldCheck size={12} className="me-1 mb-1 d-inline" /> Còn hạn BH
                                     </span>

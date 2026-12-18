@@ -186,7 +186,16 @@ export default function TrangLichSuBanPhuKien() {
                           {formatDate(item.createdAt)}
                         </span>
                       </td>
-                      <td><span className="fw-medium text-dark">{item.name}</span></td>
+                      <td>
+                        <div className="d-flex align-items-center gap-2 flex-wrap">
+                          <span className="fw-medium text-dark">{item.name}</span>
+                          {item.sku === 'NGOAI-KHO' && (
+                            <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style={{ fontSize: '10.5px' }}>
+                              Ngoài kho
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       
                       {filterAction === 'SELL' && (
                         <td>

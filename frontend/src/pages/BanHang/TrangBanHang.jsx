@@ -63,6 +63,7 @@ export default function TrangBanHang() {
     handleFormChange,
     applyDefaultGiftBundle,
     handleSelectAccessory,
+    handleAddCustomAccessory,
     handleUpdateAccessory,
     handleRemoveDefaultGift,
     handleRemoveAccessory,
@@ -130,6 +131,7 @@ export default function TrangBanHang() {
               <KhuVucBaoHanhNangCap
                 formData={formData}
                 handleFormChange={handleFormChange}
+                grandTotal={grandTotal}
                 isUpgraded={isUpgraded}
                 setIsUpgraded={setIsUpgraded}
                 defaultSpecs={defaultSpecs}
@@ -170,6 +172,7 @@ export default function TrangBanHang() {
                 applyDefaultGiftBundle={applyDefaultGiftBundle}
                 handleOpenGiftModal={handleOpenGiftModal}
                 handleSelectAccessory={handleSelectAccessory}
+                handleAddCustomAccessory={handleAddCustomAccessory}
                 handleUpdateAccessory={handleUpdateAccessory}
                 handleRemoveDefaultGift={handleRemoveDefaultGift}
                 handleRemoveAccessory={handleRemoveAccessory}

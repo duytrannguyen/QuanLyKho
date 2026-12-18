@@ -146,8 +146,7 @@ public class PartController {
             @RequestBody(required = false) Map<String, Object> payload,
             Authentication authentication) {
         String username = authentication != null ? authentication.getName() : "SYSTEM";
-        String reason = payload != null && payload.get("reason") != null ? payload.get("reason").toString() : null;
-        PartOrder returned = partService.returnPartOrder(id, reason, username);
+        PartOrder returned = partService.returnPartOrder(id, payload, username);
         return ResponseEntity.ok(ApiResponse.okWithMessage("Hoàn trả đơn linh kiện và cộng lại tồn kho thành công", returned));
     }
 

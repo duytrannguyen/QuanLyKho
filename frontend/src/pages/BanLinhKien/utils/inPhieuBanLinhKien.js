@@ -35,7 +35,7 @@ export function inPhieuBanLinhKien(order) {
           <td style="text-align:center">${idx + 1}</td>
           <td>
             <strong>${escapeHtml(it.partName || it.name || '')}</strong>
-            <div style="font-size:11.5px;color:#64748b;">SKU: ${escapeHtml(it.sku || '')}${it.category ? ` • ${escapeHtml(it.category)}` : ''}</div>
+            <div style="font-size:11.5px;color:#64748b;">${(it.partId == null || it.sku === 'NGOAI-KHO') ? 'Ngoài kho' : `SKU: ${escapeHtml(it.sku || '')}`}${it.category ? ` • ${escapeHtml(it.category)}` : ''}</div>
             ${serialLine}
             ${noteLine}
           </td>

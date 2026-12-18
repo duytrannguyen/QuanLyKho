@@ -12,6 +12,7 @@ import {
 export default function KhuVucBaoHanhNangCap({
   formData,
   handleFormChange,
+  grandTotal = 0,
   isUpgraded,
   setIsUpgraded,
   defaultSpecs,
@@ -188,7 +189,7 @@ export default function KhuVucBaoHanhNangCap({
                   </div>
                   <div className="col-12">
                     <label className="form-label text-secondary fw-semibold mb-0.5" style={{ fontSize: '0.73rem' }}>
-                      Địa chỉ nhận hàng (Giao hàng)
+                      Địa chỉ nhận hàng (Giao hàng) <span className="text-danger">*</span>
                     </label>
                     <input
                       type="text"
@@ -197,6 +198,44 @@ export default function KhuVucBaoHanhNangCap({
                       value={formData.shippingAddress || ''}
                       onChange={(e) => handleFormChange('shippingAddress', e.target.value)}
                     />
+                  </div>
+                  <div className="col-md-6 col-12">
+                    <label className="form-label text-secondary fw-semibold mb-0.5" style={{ fontSize: '0.73rem' }}>
+                      Khách đặt cọc trước (VNĐ)
+                    </label>
+                    <input
+                      type="text"
+                      className="form-control pos-input text-end fw-bold text-success"
+                      placeholder="0 (Nếu ship COD 100%)"
+                      value={formatCurrency(formData.depositAmount)}
+                      onChange={(e) => handleFormChange('depositAmount', parseCurrency(e.target.value))}
+                    />
+                  </div>
+                  <div className="col-md-6 col-12">
+                    <label className="form-label text-secondary fw-semibold mb-0.5" style={{ fontSize: '0.73rem' }}>
+                      Thu hộ COD còn lại (Tự động tính)
+                    </label>
+                    {(() => {
+                      const depNum = Number(parseCurrency(formData.depositAmount)) || 0;
+                      const totalNum = Number(grandTotal) || 0;
+                      const overDeposit = depNum > totalNum && totalNum > 0;
+                      const codPreview = Math.max(0, totalNum - depNum);
+                      return (
+                        <div>
+                          <div
+                            className={`form-control pos-input text-end fw-bold bg-white ${
+                              overDeposit ? 'border-danger text-danger' : codPreview > 0 ? 'text-danger' : 'text-success'
+                            }`}
+                          >
+                            {overDeposit
+                              ? 'Cọc vượt tổng đơn!'
+                              : codPreview > 0
+                                ? `${formatCurrency(codPreview)} đ`
+                                : '0 đ (Không thu COD)'}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 

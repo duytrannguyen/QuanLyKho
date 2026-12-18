@@ -85,15 +85,23 @@ export default function ModalChiTietPhuKien({ order, canEditOrder, onEdit, onClo
                 </thead>
                 <tbody>
                   {order.items?.map((it, idx) => {
-                    const itExp = getItemExpiryStatus(it.warrantyExpiry);
+                    const effectiveStatus = order.status || (order.isShipping && !order.isDelivered ? 'PENDING_SHIPPING' : '');
+                    const itExp = getItemExpiryStatus(it.warrantyExpiry, it.warrantyPeriod, effectiveStatus);
                     const ItExpIcon = itExp.icon;
 
                     return (
                       <tr key={idx}>
                         <td className="ps-3 py-2">
-                          <strong>{it.accessoryName}</strong>
+                          <div className="d-flex align-items-center gap-2 flex-wrap">
+                            <strong>{it.accessoryName}</strong>
+                            {(it.isExternal || it.accessoryId == null || it.sku === 'NGOAI-KHO') && (
+                              <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style={{ fontSize: '10.5px' }}>
+                                Ngoài kho
+                              </span>
+                            )}
+                          </div>
                           <div className="small text-muted">
-                            {it.sku} {it.serialNumber && `• Tem/Serial: ${it.serialNumber}`}
+                            {it.sku !== 'NGOAI-KHO' ? it.sku : 'Phụ kiện ngoài kho'} {it.serialNumber && `• Tem/Serial: ${it.serialNumber}`}
                             {it.note && ` • Ghi chú: ${it.note}`}
                           </div>
                         </td>

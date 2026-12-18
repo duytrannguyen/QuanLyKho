@@ -3,7 +3,16 @@ import { useNavigate } from 'react-router-dom';
 import { apiNhapKho, apiPhuKien } from '../../api';
 import { useToast } from '../../contexts/notification/NguCanhThongBao';
 import { formatCurrency, parseCurrency } from '../../utils/dinh_dang';
-import { PackagePlus, RefreshCcw, Search, ArrowLeft } from 'lucide-react';
+import { PackagePlus, RefreshCcw, Search, ArrowLeft, ShieldCheck } from 'lucide-react';
+
+const WARRANTY_SUGGESTIONS = [
+  { value: 0, label: 'Không BH' },
+  { value: 1, label: '1 tháng' },
+  { value: 3, label: '3 tháng' },
+  { value: 6, label: '6 tháng' },
+  { value: 12, label: '12 tháng' },
+  { value: 24, label: '24 tháng' }
+];
 
 // Giả lập biến đếm bên ngoài component để giữ giá trị (sau này Back-end sẽ cấp)
 let skuCounters = {
@@ -35,44 +44,46 @@ export default function TrangNhapPhuKien() {
     sku: '',
     name: '',
     quantity: 1,
-    price: ''
+    price: '',
+    defaultWarrantyMonths: ''
   });
+
+  const fetchAccessories = async () => {
+    try {
+      const res = await apiPhuKien.getAll();
+      if (res.success) {
+        setExistingAccessories(res.data || []);
+
+        // Cập nhật lại bộ đếm SKU dựa trên dữ liệu thực tế từ DB
+        const dbCounters = {
+          CHUOT: 0, BANPHIM: 0, BALO: 0, SAC: 0, TAINGHE: 0, KHAC: 0
+        };
+
+        (res.data || []).forEach(acc => {
+          if (acc.sku && acc.sku.startsWith('PK-')) {
+            const parts = acc.sku.split('-');
+            if (parts.length === 3) {
+              const cat = parts[1];
+              const num = parseInt(parts[2], 10);
+              if (!isNaN(num) && num > (dbCounters[cat] || 0)) {
+                dbCounters[cat] = num;
+              }
+            }
+          }
+        });
+
+        // Cập nhật giá trị bắt đầu cho bộ đếm (mã tiếp theo = max + 1)
+        Object.keys(dbCounters).forEach(key => {
+          skuCounters[key] = dbCounters[key] + 1;
+        });
+      }
+    } catch (err) {
+      console.error('Lỗi tải phụ kiện', err);
+    }
+  };
 
   useEffect(() => {
     // Tải danh sách phụ kiện có sẵn để nhập thêm
-    const fetchAccessories = async () => {
-      try {
-        const res = await apiPhuKien.getAll();
-        if (res.success) {
-          setExistingAccessories(res.data || []);
-          
-          // Cập nhật lại bộ đếm SKU dựa trên dữ liệu thực tế từ DB
-          const dbCounters = {
-            CHUOT: 0, BANPHIM: 0, BALO: 0, SAC: 0, TAINGHE: 0, KHAC: 0
-          };
-          
-          (res.data || []).forEach(acc => {
-            if (acc.sku && acc.sku.startsWith('PK-')) {
-              const parts = acc.sku.split('-');
-              if (parts.length === 3) {
-                const cat = parts[1];
-                const num = parseInt(parts[2], 10);
-                if (!isNaN(num) && num > (dbCounters[cat] || 0)) {
-                  dbCounters[cat] = num;
-                }
-              }
-            }
-          });
-          
-          // Cập nhật giá trị bắt đầu cho bộ đếm (mã tiếp theo = max + 1)
-          Object.keys(dbCounters).forEach(key => {
-             skuCounters[key] = dbCounters[key] + 1;
-          });
-        }
-      } catch (err) {
-        console.error('Lỗi tải phụ kiện', err);
-      }
-    };
     fetchAccessories();
   }, []);
 
@@ -133,7 +144,8 @@ export default function TrangNhapPhuKien() {
         sku: selected.sku,
         name: selected.name,
         quantity: 1,
-        price: selected.price || ''
+        price: selected.price || '',
+        defaultWarrantyMonths: selected.defaultWarrantyMonths > 0 ? selected.defaultWarrantyMonths : ''
       });
     } else {
       handleReset();
@@ -155,7 +167,8 @@ export default function TrangNhapPhuKien() {
       sku: '',
       name: '',
       quantity: 1,
-      price: ''
+      price: '',
+      defaultWarrantyMonths: ''
     });
   };
 
@@ -181,9 +194,21 @@ export default function TrangNhapPhuKien() {
       return;
     }
 
+    const rawWarranty = form.defaultWarrantyMonths;
+    const warrantyMonths = rawWarranty === '' || rawWarranty === null || rawWarranty === undefined
+      ? 0
+      : Number(rawWarranty);
+    if (Number.isNaN(warrantyMonths) || warrantyMonths < 0 || !Number.isInteger(warrantyMonths)) {
+      showToast('Thời gian bảo hành phải là số nguyên không âm', 'danger');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      await apiNhapKho.submitPhuKien(form);
+      await apiNhapKho.submitPhuKien({
+        ...form,
+        defaultWarrantyMonths: warrantyMonths
+      });
 
       showToast('Nhập phụ kiện thành công!', 'success');
 
@@ -193,12 +218,17 @@ export default function TrangNhapPhuKien() {
       }
 
       handleReset();
+      fetchAccessories();
     } catch (err) {
       showToast(err.userMessage || 'Lỗi hệ thống', 'danger');
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  const resolvedWarrantyMonths = form.defaultWarrantyMonths === '' || form.defaultWarrantyMonths === null || form.defaultWarrantyMonths === undefined
+    ? 0
+    : Math.max(0, parseInt(form.defaultWarrantyMonths, 10) || 0);
 
   const filteredAccessories = existingAccessories.filter(a => 
     (a.name || '').toLowerCase().includes(searchExisting.toLowerCase()) || 
@@ -289,7 +319,7 @@ export default function TrangNhapPhuKien() {
                                   </div>
 
                                   <small className="text-secondary">
-                                    SKU: {acc.sku} | Giá: {formatCurrency(acc.price)} đ
+                                    SKU: {acc.sku} | Giá: {formatCurrency(acc.price)} đ | {acc.defaultWarrantyMonths > 0 ? `BH: ${acc.defaultWarrantyMonths} tháng` : 'Không BH'}
                                   </small>
                                 </div>
 
@@ -379,7 +409,7 @@ export default function TrangNhapPhuKien() {
                       onChange={e => handleChange('quantity', parseInt(e.target.value) || 1)}
                     />
                   </div>
-                  <div className="col-md-6 mb-4">
+                  <div className="col-md-6 mb-3">
                     <label className="form-label fw-semibold text-dark">Giá bán (VNĐ)</label>
                     <input
                       type="text"
@@ -388,6 +418,59 @@ export default function TrangNhapPhuKien() {
                       value={formatCurrency(form.price)}
                       onChange={e => handleChange('price', parseCurrency(e.target.value))}
                     />
+                  </div>
+                </div>
+
+                <div className="mb-4">
+                  <label className="form-label fw-semibold text-dark d-flex align-items-center flex-wrap gap-2">
+                    <span className="d-inline-flex align-items-center gap-1">
+                      <ShieldCheck size={16} className="text-primary" />
+                      Bảo hành (tháng)
+                    </span>
+                    <span className={`badge rounded-pill ${resolvedWarrantyMonths > 0 ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary'}`}>
+                      {resolvedWarrantyMonths > 0 ? `Bảo hành ${resolvedWarrantyMonths} tháng` : 'Không bảo hành'}
+                    </span>
+                  </label>
+                  <div className="input-group">
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      className="form-control"
+                      list="warranty-suggestions-list"
+                      placeholder="Nhập số tháng hoặc chọn gợi ý (để trống = không BH)"
+                      value={form.defaultWarrantyMonths}
+                      onChange={e => {
+                        const val = e.target.value;
+                        if (val === '') {
+                          handleChange('defaultWarrantyMonths', '');
+                          return;
+                        }
+                        const parsed = parseInt(val, 10);
+                        handleChange('defaultWarrantyMonths', Number.isNaN(parsed) ? '' : Math.max(0, parsed));
+                      }}
+                    />
+                    <span className="input-group-text bg-light text-secondary">tháng</span>
+                  </div>
+                  <datalist id="warranty-suggestions-list">
+                    {WARRANTY_SUGGESTIONS.map(opt => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </datalist>
+                  <div className="d-flex flex-wrap gap-2 mt-2">
+                    {WARRANTY_SUGGESTIONS.map(opt => {
+                      const isActive = resolvedWarrantyMonths === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          className={`btn btn-sm rounded-pill px-3 ${isActive ? 'btn-primary' : 'btn-outline-secondary'}`}
+                          onClick={() => handleChange('defaultWarrantyMonths', opt.value === 0 ? '' : opt.value)}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -424,6 +507,7 @@ export default function TrangNhapPhuKien() {
               <li><strong>Tên phụ kiện:</strong> Mô tả chi tiết tên, hãng sản xuất để dễ dàng nhận biết (vd: Chuột không dây Logitech M331).</li>
               <li><strong>Số lượng:</strong> Số lượng nhập kho hiện tại. Tồn kho sẽ được cộng dồn theo mã SKU.</li>
               <li><strong>Giá nhập:</strong> Lưu lại lịch sử giá nhập hoặc để trống nếu chưa có thông tin.</li>
+              <li><strong>Bảo hành:</strong> Chọn nhanh theo gợi ý (Không BH, 1, 3, 6, 12, 24 tháng) hoặc tự nhập số tháng bảo hành tùy ý (nhập <code>0</code> hoặc để trống nếu không bảo hành).</li>
             </ul>
           </div>
         </div>

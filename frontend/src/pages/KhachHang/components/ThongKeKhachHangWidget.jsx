@@ -1,6 +1,6 @@
 import React from 'react';
-import { ShoppingBag, CheckCircle2, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react';
-import { dinhDangTien, formatDate } from '../../../utils/dinh_dang';
+import { ShoppingBag, CheckCircle2, ShieldAlert, ShieldCheck, XCircle, Clock } from 'lucide-react';
+import { dinhDangTien, formatDate, getCleanWarrantyType } from '../../../utils/dinh_dang';
 
 export default function ThongKeKhachHangWidget({
   currentCustomer,
@@ -10,6 +10,7 @@ export default function ThongKeKhachHangWidget({
   getWarrantyCountdown
 }) {
   const countdown = latestMachine?.warrantyExpiry ? getWarrantyCountdown(latestMachine.warrantyExpiry) : null;
+  const isLatestPendingShip = Boolean(latestMachine?.isShipping) && !Boolean(latestMachine?.isDelivered) && !latestMachine?.warrantyExpiry;
 
   return (
     <div className="row g-2.5">
@@ -53,7 +54,13 @@ export default function ThongKeKhachHangWidget({
             <div>
               <div className="text-secondary small fw-medium" style={{ fontSize: '0.78rem' }}>Bảo hành gần nhất</div>
               <div className="fs-6 fw-bold text-dark mt-0.5 text-truncate" style={{ maxWidth: '140px' }} title={isAllRepurchased ? 'Đã thu hồi máy' : (latestMachine?.productName || 'Không có')}>
-                {isAllRepurchased ? 'Đã thu hồi máy' : (latestMachine?.warrantyExpiry ? formatDate(latestMachine.warrantyExpiry) : '—')}
+                {isAllRepurchased
+                  ? 'Đã thu hồi máy'
+                  : latestMachine?.warrantyExpiry
+                    ? formatDate(latestMachine.warrantyExpiry)
+                    : isLatestPendingShip
+                      ? 'Chờ nhận hàng'
+                      : '—'}
               </div>
               <div className="small" style={{ fontSize: '0.72rem' }}>
                 {isAllRepurchased ? (
@@ -64,11 +71,29 @@ export default function ThongKeKhachHangWidget({
                   ) : (
                     <span className="text-danger fw-semibold">Đã hết bảo hành</span>
                   )
+                ) : isLatestPendingShip ? (
+                  <span className="text-warning-emphasis fw-medium">
+                    Kích hoạt {getCleanWarrantyType(latestMachine?.warrantyPeriod)} khi giao
+                  </span>
                 ) : <span className="text-muted">Chưa có thông tin</span>}
               </div>
             </div>
-            <div className={`${isAllRepurchased ? 'bg-secondary bg-opacity-10 text-secondary' : (latestMachine?.warrantyExpiry && !countdown?.active ? 'bg-danger bg-opacity-10 text-danger' : 'bg-info bg-opacity-10 text-info')} p-2.5 rounded-3`}>
-              {isAllRepurchased ? <XCircle size={20} /> : (latestMachine?.warrantyExpiry && !countdown?.active ? <ShieldAlert size={20} /> : <ShieldCheck size={20} />)}
+            <div className={`${
+              isAllRepurchased
+                ? 'bg-secondary bg-opacity-10 text-secondary'
+                : latestMachine?.warrantyExpiry && !countdown?.active
+                  ? 'bg-danger bg-opacity-10 text-danger'
+                  : isLatestPendingShip
+                    ? 'bg-warning bg-opacity-15 text-warning-emphasis'
+                    : 'bg-info bg-opacity-10 text-info'
+            } p-2.5 rounded-3`}>
+              {isAllRepurchased
+                ? <XCircle size={20} />
+                : latestMachine?.warrantyExpiry && !countdown?.active
+                  ? <ShieldAlert size={20} />
+                  : isLatestPendingShip
+                    ? <Clock size={20} />
+                    : <ShieldCheck size={20} />}
             </div>
           </div>
         </div>

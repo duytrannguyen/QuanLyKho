@@ -47,6 +47,7 @@ public class OrderDataSyncService {
     private final RepairOrderRepository repairOrderRepo;
     private final CrmCustomerRepository crmCustomerRepo;
     private final CrmOrderRepository crmOrderRepo;
+    private final com.qkshop.tonkho.crm.CrmCareNoteRepository crmCareNoteRepo;
     private final NotificationRepository notificationRepo;
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -182,8 +183,11 @@ public class OrderDataSyncService {
         }
 
         // Ghi chú, sạc kèm theo máy & Nhân viên bán
+        boolean explicitSaleNoteProvided = extraMeta != null && extraMeta.containsKey("saleNote");
         if (hasText(cc.getSaleNote())) {
             so.setNote(cc.getSaleNote());
+        } else if (explicitSaleNoteProvided) {
+            so.setNote(null);
         } else if (hasText(so.getNote())) {
             cc.setSaleNote(so.getNote());
             cycleModified = true;
@@ -212,12 +216,15 @@ public class OrderDataSyncService {
         so.setCodAmount(cc.getCodAmount() != null ? cc.getCodAmount() : BigDecimal.ZERO);
 
         // Bảo hành: giữ nguyên trạng thái hủy bảo hành nếu là CUSTOMER_RETURN/CANCEL,
-        // đơn ship chưa xác nhận nhận hàng thì giữ warrantyExpiry = null, còn đơn hoàn tất thì tự tính nếu chưa có.
+        // đơn ship chưa xác nhận nhận hàng thì chỉ giữ hạn BH nếu là Bảo hành Hãng/FPT/TGDD/DMX,
+        // còn bảo hành cửa hàng giữ warrantyExpiry = null đến khi nhận hàng.
         boolean awaitingDelivery = Boolean.TRUE.equals(cc.getIsShipping()) && !Boolean.TRUE.equals(cc.getIsDelivered());
+        boolean isExternalWarranty = SourceNormalizer.isExternalWarranty(cc.getWarrantyPeriod())
+                || (!hasText(cc.getWarrantyPeriod()) && SourceNormalizer.isExternalWarranty(so.getWarrantyPeriod()));
         if (cc.getCloseType() == CloseType.CUSTOMER_RETURN || cc.getCloseType() == CloseType.CANCEL) {
             so.setWarrantyPeriod(cc.getWarrantyPeriod());
             so.setWarrantyExpiry(cc.getWarrantyExpiry());
-        } else if (awaitingDelivery) {
+        } else if (awaitingDelivery && !isExternalWarranty) {
             if (!hasText(cc.getWarrantyPeriod()) && hasText(so.getWarrantyPeriod())) {
                 cc.setWarrantyPeriod(so.getWarrantyPeriod());
                 cycleModified = true;
@@ -253,7 +260,8 @@ public class OrderDataSyncService {
             so.setWarrantyExpiry(cc.getWarrantyExpiry());
         }
 
-        // Trạng thái đơn & doanh thu — bảo toàn trạng thái Trả hàng / Hủy
+        // Trạng thái đơn & doanh thu — Policy A3: ClosedCycle.grossRevenue giữ giá gốc thân máy,
+        // SalesOrder.grossRevenue = Giá thân máy + Phí nâng cấp để Giá gộp - Giảm giá = Thực thu.
         boolean isReturnedOrCancelled = cc.getCloseType() == CloseType.CUSTOMER_RETURN || cc.getCloseType() == CloseType.CANCEL;
         BigDecimal disc = cc.getDiscount() != null ? cc.getDiscount()
                 : (so.getDiscount() != null ? so.getDiscount() : BigDecimal.ZERO);
@@ -263,13 +271,19 @@ public class OrderDataSyncService {
 
         BigDecimal rawNet = cc.getSalePriceSnapshot() != null ? cc.getSalePriceSnapshot()
                 : (so.getNetRevenue() != null ? so.getNetRevenue() : BigDecimal.ZERO);
-        BigDecimal gross = resolveMachineGross(cc, so, rawNet, disc);
-        if (cc.getGrossRevenue() == null && gross != null && gross.compareTo(BigDecimal.ZERO) > 0) {
-            cc.setGrossRevenue(gross);
+        BigDecimal upgradeTotal = extractUpgradeTotal(cc.getUpgradeNote());
+        BigDecimal baseMachineGross = resolveBaseMachineGross(cc, so, rawNet, disc, upgradeTotal);
+        if (cc.getGrossRevenue() == null && baseMachineGross != null && baseMachineGross.compareTo(BigDecimal.ZERO) > 0) {
+            cc.setGrossRevenue(baseMachineGross);
             cycleModified = true;
         }
 
-        so.setGrossRevenue(gross != null ? gross : BigDecimal.ZERO);
+        BigDecimal soGross = (baseMachineGross != null ? baseMachineGross : BigDecimal.ZERO).add(upgradeTotal);
+        if (cc.getCloseType() == CloseType.SALE && rawNet.add(disc).compareTo(soGross) > 0) {
+            soGross = rawNet.add(disc);
+        }
+
+        so.setGrossRevenue(soGross);
         so.setDiscount(disc);
 
         if (cc.getCloseType() == CloseType.CUSTOMER_RETURN) {
@@ -777,7 +791,8 @@ public class OrderDataSyncService {
     // ═══════════════════════════════════════════════════════════════════════
 
     /**
-     * Đồng bộ tên / địa chỉ khách hàng từ đơn hàng sang hồ sơ CrmCustomer và gắn crmCustomerId.
+     * Đồng bộ tên / địa chỉ khách hàng từ đơn hàng sang hồ sơ CrmCustomer, gắn crmCustomerId
+     * và tính lại ngay chỉ số tổng hợp cho CẢ khách mới lẫn khách cũ (nếu đổi SĐT trên đơn).
      */
     @Transactional(rollbackFor = Exception.class)
     public Optional<CrmCustomer> syncCustomerFromOrder(
@@ -787,8 +802,18 @@ public class OrderDataSyncService {
             String addressHint,
             boolean overwriteName) {
 
+        Long previousCustomerId = (savedOrder != null && savedOrder.getId() != null)
+                ? crmOrderRepo.findCustomerIdByOrderId(savedOrder.getId())
+                : null;
+
         String normPhone = PhoneNormalizer.normalize(rawPhone);
-        if (normPhone == null) return Optional.empty();
+        if (normPhone == null) {
+            if (savedOrder != null && savedOrder.getId() != null && previousCustomerId != null) {
+                crmOrderRepo.clearCustomerWithoutClear(savedOrder.getId());
+                recalculateCustomerInline(previousCustomerId);
+            }
+            return Optional.empty();
+        }
 
         CrmCustomer customer = crmCustomerRepo.findByPhoneNormalized(normPhone)
                 .orElseGet(() -> CrmCustomer.builder()
@@ -814,11 +839,57 @@ public class OrderDataSyncService {
             customer = crmCustomerRepo.save(customer);
         }
 
-        if (savedOrder != null && savedOrder.getId() != null
-                && !Objects.equals(savedOrder.getCrmCustomerId(), customer.getId())) {
-            crmOrderRepo.assignCustomerWithoutClear(customer.getId(), savedOrder.getId());
+        if (savedOrder != null && savedOrder.getId() != null) {
+            if (!Objects.equals(previousCustomerId, customer.getId())) {
+                crmOrderRepo.assignCustomerWithoutClear(customer.getId(), savedOrder.getId());
+            }
+            recalculateCustomerInline(customer.getId());
+            if (previousCustomerId != null && !Objects.equals(previousCustomerId, customer.getId())) {
+                recalculateCustomerInline(previousCustomerId);
+            }
         }
         return Optional.of(customer);
+    }
+
+    private void recalculateCustomerInline(Long customerId) {
+        if (customerId == null) return;
+        CrmCustomer customer = crmCustomerRepo.findById(customerId).orElse(null);
+        if (customer == null) return;
+
+        if (crmOrderRepo.countByCrmCustomerId(customerId) == 0) {
+            if (crmCareNoteRepo != null) {
+                crmCareNoteRepo.deleteByCustomerId(customerId);
+            }
+            crmCustomerRepo.deleteById(customerId);
+            return;
+        }
+
+        CrmOrderRepository.OrderAggregate agg = crmOrderRepo.aggregateByCustomer(customerId);
+        customer.setTotalOrders(agg.getTotalOrders() == null ? 0 : agg.getTotalOrders().intValue());
+        customer.setTotalSpent(agg.getTotalSpent() == null ? BigDecimal.ZERO : agg.getTotalSpent());
+        customer.setFirstOrderAt(agg.getFirstOrderAt());
+        customer.setLastOrderAt(agg.getLastOrderAt());
+
+        if (!hasText(customer.getFullName())) {
+            crmOrderRepo.findFirstByCrmCustomerIdAndCustomerNameIsNotNullAndCustomerNameNotOrderBySaleDateDescIdDesc(customerId, "")
+                    .map(SalesOrder::getCustomerName)
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .ifPresent(customer::setFullName);
+        }
+
+        int totalOrdersCount = customer.getTotalOrders() != null ? customer.getTotalOrders() : 0;
+        if (totalOrdersCount > 1) {
+            customer.setCustomerType("Khách cũ");
+        } else {
+            crmOrderRepo.findFirstByCrmCustomerIdAndCustomerTypeIsNotNullAndCustomerTypeNotOrderBySaleDateDescIdDesc(customerId, "")
+                    .map(SalesOrder::getCustomerType)
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .ifPresentOrElse(customer::setCustomerType, () -> customer.setCustomerType("Khách mua lần đầu"));
+        }
+
+        crmCustomerRepo.save(customer);
     }
 
     /**
@@ -839,6 +910,7 @@ public class OrderDataSyncService {
         Set<String> matchedCycleIds = new HashSet<>();
         Set<String> matchedSourceRefs = new HashSet<>();
         Set<String> accCodes = new HashSet<>();
+        Set<String> partCodes = new HashSet<>();
         Set<String> repCodes = new HashSet<>();
 
         for (SalesOrder so : linkedOrders) {
@@ -864,6 +936,8 @@ public class OrderDataSyncService {
             if (hasText(so.getTransactionId())) {
                 if ("ACCESSORY".equalsIgnoreCase(so.getOrderCategory()) || so.getTransactionId().startsWith("PK")) {
                     accCodes.add(so.getTransactionId());
+                } else if ("PART".equalsIgnoreCase(so.getOrderCategory()) || so.getTransactionId().startsWith("LK")) {
+                    partCodes.add(so.getTransactionId());
                 } else if ("REPAIR".equalsIgnoreCase(so.getOrderCategory()) || so.getTransactionId().startsWith("SC")) {
                     repCodes.add(so.getTransactionId());
                 } else {
@@ -924,6 +998,34 @@ public class OrderDataSyncService {
             }
             if (aoChanged) {
                 accessoryOrderRepo.save(ao);
+            }
+        }
+
+        // Lan tỏa sang PartOrder
+        Map<String, PartOrder> partToCheck = new LinkedHashMap<>();
+        if (!partCodes.isEmpty()) {
+            partOrderRepo.findByOrderCodeInWithItems(partCodes).forEach(po -> partToCheck.put(po.getOrderCode(), po));
+        }
+        if (targetPhone != null) {
+            partOrderRepo.findByCustomerPhoneOrderBySaleDateDesc(targetPhone).forEach(po -> partToCheck.put(po.getOrderCode(), po));
+        }
+        for (PartOrder po : partToCheck.values()) {
+            boolean poChanged = false;
+            if (targetName != null && !Objects.equals(po.getCustomerName(), targetName)) {
+                po.setCustomerName(targetName);
+                poChanged = true;
+            }
+            if (targetPhone != null && !Objects.equals(po.getCustomerPhone(), targetPhone)) {
+                po.setCustomerPhone(targetPhone);
+                poChanged = true;
+            }
+            if (targetAddress != null && Boolean.TRUE.equals(po.getIsShipping())
+                    && !Objects.equals(po.getShippingAddress(), targetAddress)) {
+                po.setShippingAddress(targetAddress);
+                poChanged = true;
+            }
+            if (poChanged) {
+                partOrderRepo.save(po);
             }
         }
 
@@ -1129,7 +1231,7 @@ public class OrderDataSyncService {
         return null;
     }
 
-    private BigDecimal resolveMachineGross(ClosedCycle cc, SalesOrder so, BigDecimal net, BigDecimal disc) {
+    private BigDecimal resolveBaseMachineGross(ClosedCycle cc, SalesOrder so, BigDecimal net, BigDecimal disc, BigDecimal upgradeTotal) {
         if (cc.getGrossRevenue() != null && cc.getGrossRevenue().compareTo(BigDecimal.ZERO) > 0) {
             return cc.getGrossRevenue();
         }
@@ -1138,9 +1240,35 @@ public class OrderDataSyncService {
             return cc.getConfig().getDefaultSalePrice();
         }
         if (so != null && so.getGrossRevenue() != null && so.getGrossRevenue().compareTo(BigDecimal.ZERO) > 0) {
-            return so.getGrossRevenue();
+            BigDecimal candidate = so.getGrossRevenue().subtract(upgradeTotal != null ? upgradeTotal : BigDecimal.ZERO);
+            if (candidate.compareTo(BigDecimal.ZERO) > 0) {
+                return candidate;
+            }
         }
-        return net.add(disc != null ? disc : BigDecimal.ZERO);
+        BigDecimal safeDisc = disc != null ? disc : BigDecimal.ZERO;
+        BigDecimal safeUpgrade = upgradeTotal != null ? upgradeTotal : BigDecimal.ZERO;
+        return net.add(safeDisc).subtract(safeUpgrade).max(BigDecimal.ZERO);
+    }
+
+    private BigDecimal extractUpgradeTotal(String upgradeNote) {
+        if (!hasText(upgradeNote)) return BigDecimal.ZERO;
+        BigDecimal total = BigDecimal.ZERO;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("[(\\[]\\+([0-9.,]+)[^)\\]]*[)\\]]").matcher(upgradeNote);
+        while (m.find()) {
+            String rawNum = m.group(1);
+            if (rawNum == null || rawNum.isBlank()) continue;
+            try {
+                if (rawNum.matches("^\\d+\\.\\d{1,2}$")) {
+                    total = total.add(new BigDecimal(rawNum));
+                } else {
+                    String digits = rawNum.replaceAll("[^0-9]", "");
+                    if (!digits.isEmpty()) {
+                        total = total.add(new BigDecimal(digits));
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        return total;
     }
 
     private MachineHierarchy extractMachineHierarchy(SalesConfig cfg, String productFullName, String sourceModelText) {

@@ -48,14 +48,16 @@ public class SalesReportController {
     public ResponseEntity<org.springframework.core.io.Resource> exportSalesReportExcel(
             @RequestParam(defaultValue = "THIS_MONTH") String preset,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        log.info("[SALES_REPORT] Yêu cầu xuất Excel báo cáo bán hàng: preset={}, from={}, to={}", preset, from, to);
-        org.springframework.core.io.ByteArrayResource resource = salesReportService.generateSalesReportExcel(preset, from, to);
-        String filename = "Bao_Cao_Doanh_So_QKShop_" + (preset != null ? preset : "ky") + ".xlsx";
-        return ResponseEntity.ok()
-                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
-                .contentType(org.springframework.http.MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
-                .body(resource);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String shipping,
+            @RequestParam(required = false) String salesperson,
+            @RequestParam(required = false) String columns) {
+        log.info("[SALES_REPORT] Yêu cầu xuất Excel báo cáo bán hàng: preset={}, from={}, to={}, category={}, shipping={}",
+                preset, from, to, category, shipping);
+        return com.qkshop.tonkho.core.export.ExcelExportHelper.toResponse(
+                salesReportService.generateSalesReportExcel(preset, from, to, category, shipping, salesperson, columns),
+                "Bao_Cao_Doanh_So_QKShop");
     }
 
     /**

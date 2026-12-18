@@ -178,6 +178,9 @@ public class AccessoryController {
                 defaultWarrantyMonths = Integer.parseInt(dwmObj.toString().trim());
             } catch (Exception ignored) {}
         }
+        if (defaultWarrantyMonths != null && defaultWarrantyMonths < 0) {
+            throw new IllegalArgumentException("Thời gian bảo hành không được âm");
+        }
 
         Accessory accessory = accessoryRepository.findBySku(sku).orElse(new Accessory());
         accessory.setSku(sku);

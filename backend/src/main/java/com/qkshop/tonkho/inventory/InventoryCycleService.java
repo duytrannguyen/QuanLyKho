@@ -261,6 +261,10 @@ public class InventoryCycleService {
         if (rawTxnId == null || rawTxnId.isBlank()) {
             rawTxnId = saleDetails != null ? (String) saleDetails.get("orderCode") : null;
         }
+
+        // Kiểm tra toàn bộ điều kiện hợp lệ của thông số bán hàng & vận chuyển TRƯỚC khi sinh mã hóa đơn hoặc đóng chu kỳ tồn kho
+        validateSaleInputsBeforeTransition(sDate, finalPrice, saleDetails);
+
         final String txnId = (rawTxnId != null && !rawTxnId.isBlank())
                 ? rawTxnId
                 : invoiceCodeService.generateMachineInvoiceCode(sDate);
@@ -289,8 +293,14 @@ public class InventoryCycleService {
             closed.setWarrantyPeriod(wp);
 
             Object discountObj = saleDetails.get("discount");
-            if (discountObj != null) {
-                closed.setDiscount(new BigDecimal(discountObj.toString()));
+            BigDecimal parsedDiscount = BigDecimal.ZERO;
+            if (discountObj != null && !discountObj.toString().trim().isEmpty()) {
+                parsedDiscount = parseNonNegativeMoney(discountObj, "Tiền giảm giá");
+                closed.setDiscount(parsedDiscount);
+            }
+
+            if (finalPrice != null && finalPrice.compareTo(BigDecimal.ZERO) < 0) {
+                throw new IllegalArgumentException("Tổng tiền thanh toán không được âm");
             }
 
             Object grossRevenueObj = saleDetails.get("grossRevenue");
@@ -316,22 +326,55 @@ public class InventoryCycleService {
 
             String prodSummary = (String) saleDetails.get("productSummary");
             if (prodSummary == null || prodSummary.isBlank()) {
+                String effectiveRam = StringUtils.hasText(saleRam)
+                        ? saleRam.trim()
+                        : (ai.getConfig() != null ? ai.getConfig().getRamCode() : null);
+                String effectiveSsd = StringUtils.hasText(saleSsd)
+                        ? saleSsd.trim()
+                        : (ai.getConfig() != null ? ai.getConfig().getSsdCode() : null);
+
                 List<String> specs = new java.util.ArrayList<>();
-                if (ai.getConfig() != null) {
-                    if (ai.getConfig().getRamCode() != null) specs.add("RAM " + ai.getConfig().getRamCode());
-                    if (ai.getConfig().getSsdCode() != null) specs.add("SSD " + ai.getConfig().getSsdCode());
-                    if (ai.getConfig().getVariant() != null) {
-                        if (ai.getConfig().getVariant().getCpuCode() != null) specs.add(ai.getConfig().getVariant().getCpuCode());
-                        if (ai.getConfig().getVariant().getGpuCode() != null) specs.add(ai.getConfig().getVariant().getGpuCode());
-                        specs.add(CatalogService.formatTouchLabel(ai.getConfig().getVariant().getTouchFlag()));
-                        if (ai.getConfig().getVariant().getScreenSize() != null) specs.add(ai.getConfig().getVariant().getScreenSize());
+                if (ai.getConfig() != null && ai.getConfig().getVariant() != null
+                        && StringUtils.hasText(ai.getConfig().getVariant().getCpuCode())) {
+                    specs.add(ai.getConfig().getVariant().getCpuCode().trim());
+                }
+                if (StringUtils.hasText(effectiveRam)) {
+                    specs.add(effectiveRam.toUpperCase().startsWith("RAM") ? effectiveRam : ("RAM " + effectiveRam));
+                }
+                if (StringUtils.hasText(effectiveSsd)) {
+                    specs.add(effectiveSsd.toUpperCase().startsWith("SSD") ? effectiveSsd : ("SSD " + effectiveSsd));
+                }
+                if (ai.getConfig() != null && ai.getConfig().getVariant() != null) {
+                    if (StringUtils.hasText(ai.getConfig().getVariant().getGpuCode())) {
+                        specs.add(ai.getConfig().getVariant().getGpuCode().trim());
+                    }
+                    String touchLbl = CatalogService.formatTouchLabel(ai.getConfig().getVariant().getTouchFlag());
+                    if (StringUtils.hasText(touchLbl)) {
+                        specs.add(touchLbl);
+                    }
+                    if (StringUtils.hasText(ai.getConfig().getVariant().getScreenSize())) {
+                        specs.add(ai.getConfig().getVariant().getScreenSize().trim());
                     }
                 }
                 prodSummary = String.join(" | ", specs);
             }
             closed.setProductSummary(prodSummary);
 
-            // Xử lý đơn ship và kích hoạt bảo hành
+            Object saleDateObj = saleDetails.get("saleDate");
+            if (saleDateObj != null) {
+                String strDate = saleDateObj.toString().trim();
+                try {
+                    if (strDate.length() == 10) {
+                        closed.setSaleDate(java.time.LocalDate.parse(strDate).atStartOfDay());
+                    } else {
+                        closed.setSaleDate(LocalDateTime.parse(strDate));
+                    }
+                } catch (Exception e) {
+                    log.warn("Invalid saleDate format: {}", saleDateObj);
+                }
+            }
+
+            // Xử lý đơn ship, kiểm soát thông số tài chính vận đơn và kích hoạt bảo hành
             boolean isShipping = false;
             if (saleDetails.containsKey("isShipping") && saleDetails.get("isShipping") != null) {
                 Object sObj = saleDetails.get("isShipping");
@@ -342,21 +385,29 @@ public class InventoryCycleService {
             boolean isDelivered = !isShipping;
             if (isShipping && saleDetails.containsKey("isDelivered") && saleDetails.get("isDelivered") != null) {
                 Object dObj = saleDetails.get("isDelivered");
-                if (dObj instanceof Boolean b) isDelivered = b;
+                if (dObj instanceof Boolean b) isDelivered = dObj != null && b;
                 else isDelivered = "true".equalsIgnoreCase(dObj.toString()) || "1".equals(dObj.toString());
             }
 
+            java.time.LocalDate saleLocalDate = closed.getSaleDate() != null
+                    ? closed.getSaleDate().toLocalDate()
+                    : java.time.LocalDate.now();
+
             java.time.LocalDate delDate = null;
             if (isDelivered) {
-                if (saleDetails.containsKey("deliveryDate") && saleDetails.get("deliveryDate") != null && !saleDetails.get("deliveryDate").toString().isBlank()) {
+                if (saleDetails.containsKey("deliveryDate") && saleDetails.get("deliveryDate") != null
+                        && !saleDetails.get("deliveryDate").toString().isBlank()) {
                     try {
                         delDate = java.time.LocalDate.parse(saleDetails.get("deliveryDate").toString().trim());
                     } catch (Exception e) {
-                        log.warn("Invalid deliveryDate format: {}", saleDetails.get("deliveryDate"));
+                        throw new IllegalArgumentException("Định dạng ngày nhận hàng không hợp lệ");
+                    }
+                    if (isShipping && delDate.isBefore(saleLocalDate)) {
+                        throw new IllegalArgumentException("Ngày khách nhận hàng không được nhỏ hơn ngày bán (" + saleLocalDate + ")");
                     }
                 }
                 if (delDate == null) {
-                    delDate = closed.getSaleDate() != null ? closed.getSaleDate().toLocalDate() : java.time.LocalDate.now();
+                    delDate = saleLocalDate;
                 }
             }
 
@@ -364,24 +415,77 @@ public class InventoryCycleService {
             closed.setIsDelivered(isDelivered);
             closed.setDeliveryDate(delDate);
 
-            if (saleDetails.containsKey("shippingCarrier")) {
-                closed.setShippingCarrier((String) saleDetails.get("shippingCarrier"));
-            }
-            if (saleDetails.containsKey("trackingCode")) {
-                closed.setTrackingCode((String) saleDetails.get("trackingCode"));
-            }
-            if (saleDetails.containsKey("shippingAddress")) {
-                closed.setShippingAddress((String) saleDetails.get("shippingAddress"));
-            }
-            if (saleDetails.containsKey("depositAmount") && saleDetails.get("depositAmount") != null) {
-                try {
-                    closed.setDepositAmount(new BigDecimal(saleDetails.get("depositAmount").toString().replaceAll("[^0-9.]", "")));
-                } catch (Exception ignored) {}
-            }
-            if (saleDetails.containsKey("codAmount") && saleDetails.get("codAmount") != null) {
-                try {
-                    closed.setCodAmount(new BigDecimal(saleDetails.get("codAmount").toString().replaceAll("[^0-9.]", "")));
-                } catch (Exception ignored) {}
+            BigDecimal effectiveTotal = finalPrice != null ? finalPrice : BigDecimal.ZERO;
+            if (isShipping) {
+                if (saleDetails.containsKey("shippingAddress")) {
+                    String rawAddr = saleDetails.get("shippingAddress") != null
+                            ? saleDetails.get("shippingAddress").toString().trim()
+                            : "";
+                    if (rawAddr.isEmpty()) {
+                        throw new IllegalArgumentException("Vui lòng nhập địa chỉ nhận hàng cho đơn gửi ship");
+                    }
+                    closed.setShippingAddress(rawAddr);
+                }
+                if (saleDetails.containsKey("shippingCarrier")) {
+                    String carrier = saleDetails.get("shippingCarrier") != null ? saleDetails.get("shippingCarrier").toString().trim() : null;
+                    closed.setShippingCarrier(StringUtils.hasText(carrier) ? carrier : null);
+                }
+                if (saleDetails.containsKey("trackingCode")) {
+                    String tracking = saleDetails.get("trackingCode") != null ? saleDetails.get("trackingCode").toString().trim() : null;
+                    closed.setTrackingCode(StringUtils.hasText(tracking) ? tracking : null);
+                }
+
+                BigDecimal deposit = BigDecimal.ZERO;
+                if (saleDetails.containsKey("depositAmount") && saleDetails.get("depositAmount") != null
+                        && !saleDetails.get("depositAmount").toString().trim().isEmpty()) {
+                    deposit = parseNonNegativeMoney(saleDetails.get("depositAmount"), "Tiền đặt cọc");
+                }
+                if (deposit.compareTo(effectiveTotal) > 0) {
+                    throw new IllegalArgumentException("Tiền đặt cọc (" + deposit.toPlainString()
+                            + "đ) không được vượt quá tổng thanh toán của đơn hàng (" + effectiveTotal.toPlainString() + "đ)");
+                }
+                closed.setDepositAmount(deposit);
+
+                BigDecimal expectedCod = effectiveTotal.subtract(deposit).max(BigDecimal.ZERO);
+                BigDecimal cod;
+                boolean hasExplicitCod = saleDetails.containsKey("codAmount")
+                        && saleDetails.get("codAmount") != null
+                        && !saleDetails.get("codAmount").toString().trim().isEmpty();
+                if (hasExplicitCod) {
+                    cod = parseNonNegativeMoney(saleDetails.get("codAmount"), "Tiền thu hộ COD");
+                    // Nếu frontend cũ gửi codAmount=0 mặc định trong khi có nợ còn lại và chưa chỉ định paymentStatus Đã thanh toán -> tự chuẩn hóa COD
+                    if (cod.compareTo(BigDecimal.ZERO) == 0
+                            && expectedCod.compareTo(BigDecimal.ZERO) > 0
+                            && !isDelivered
+                            && !("Đã thanh toán".equalsIgnoreCase(closed.getPaymentStatus()))) {
+                        cod = expectedCod;
+                    }
+                    if (deposit.add(cod).compareTo(effectiveTotal) > 0) {
+                        throw new IllegalArgumentException("Tổng tiền đặt cọc và thu hộ COD không được vượt quá tổng thanh toán của đơn hàng");
+                    }
+                } else {
+                    cod = isDelivered ? expectedCod : expectedCod;
+                }
+                closed.setCodAmount(cod);
+
+                if (!StringUtils.hasText(closed.getPaymentStatus())) {
+                    if (isDelivered || (effectiveTotal.compareTo(BigDecimal.ZERO) > 0 && deposit.compareTo(effectiveTotal) >= 0)) {
+                        closed.setPaymentStatus("Đã thanh toán");
+                    } else if (deposit.compareTo(BigDecimal.ZERO) > 0) {
+                        closed.setPaymentStatus("Đặt cọc");
+                    } else {
+                        closed.setPaymentStatus("Chưa thanh toán");
+                    }
+                }
+            } else {
+                closed.setShippingCarrier(null);
+                closed.setTrackingCode(null);
+                closed.setShippingAddress(null);
+                closed.setDepositAmount(BigDecimal.ZERO);
+                closed.setCodAmount(BigDecimal.ZERO);
+                if (!StringUtils.hasText(closed.getPaymentStatus())) {
+                    closed.setPaymentStatus("Đã thanh toán");
+                }
             }
 
             boolean isCompanyWarranty = com.qkshop.tonkho.salesreport.SourceNormalizer.isExternalWarranty(wp);
@@ -400,23 +504,11 @@ public class InventoryCycleService {
                             log.warn("Invalid warrantyExpiry format: {}", warrantyExpiryObj);
                         }
                     }
+                } else if (isCompanyWarranty && ai.getWarrantyExpiry() != null) {
+                    closed.setWarrantyExpiry(ai.getWarrantyExpiry());
                 } else if (wp != null && !wp.isBlank()) {
-                    java.time.LocalDate baseDate = delDate != null ? delDate : (closed.getSaleDate() != null ? closed.getSaleDate().toLocalDate() : java.time.LocalDate.now());
+                    java.time.LocalDate baseDate = delDate != null ? delDate : saleLocalDate;
                     closed.setWarrantyExpiry(com.qkshop.tonkho.salesreport.SourceNormalizer.calculateWarrantyExpiry(baseDate, wp));
-                }
-            }
-
-            Object saleDateObj = saleDetails.get("saleDate");
-            if (saleDateObj != null) {
-                String strDate = saleDateObj.toString().trim();
-                try {
-                    if (strDate.length() == 10) {
-                        closed.setSaleDate(java.time.LocalDate.parse(strDate).atStartOfDay());
-                    } else {
-                        closed.setSaleDate(LocalDateTime.parse(strDate));
-                    }
-                } catch (Exception e) {
-                    log.warn("Invalid saleDate format: {}", saleDateObj);
                 }
             }
 
@@ -621,6 +713,94 @@ public class InventoryCycleService {
         commandLedgerRepo.save(cmd);
 
         return closed;
+    }
+
+    private void validateSaleInputsBeforeTransition(LocalDateTime sDate, BigDecimal finalPrice, Map<String, Object> saleDetails) {
+        if (finalPrice != null && finalPrice.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Tổng tiền thanh toán không được âm");
+        }
+        if (saleDetails == null) return;
+
+        Object discountObj = saleDetails.get("discount");
+        if (discountObj != null && !discountObj.toString().trim().isEmpty()) {
+            parseNonNegativeMoney(discountObj, "Tiền giảm giá");
+        }
+
+        boolean isShipping = false;
+        if (saleDetails.containsKey("isShipping") && saleDetails.get("isShipping") != null) {
+            Object sObj = saleDetails.get("isShipping");
+            if (sObj instanceof Boolean b) isShipping = b;
+            else isShipping = "true".equalsIgnoreCase(sObj.toString()) || "1".equals(sObj.toString());
+        }
+
+        boolean isDelivered = !isShipping;
+        if (isShipping && saleDetails.containsKey("isDelivered") && saleDetails.get("isDelivered") != null) {
+            Object dObj = saleDetails.get("isDelivered");
+            if (dObj instanceof Boolean b) isDelivered = b;
+            else isDelivered = "true".equalsIgnoreCase(dObj.toString()) || "1".equals(dObj.toString());
+        }
+
+        java.time.LocalDate saleLocalDate = sDate != null ? sDate.toLocalDate() : java.time.LocalDate.now();
+        if (isDelivered && saleDetails.containsKey("deliveryDate") && saleDetails.get("deliveryDate") != null
+                && !saleDetails.get("deliveryDate").toString().isBlank()) {
+            java.time.LocalDate delDate;
+            try {
+                delDate = java.time.LocalDate.parse(saleDetails.get("deliveryDate").toString().trim());
+            } catch (Exception e) {
+                throw new IllegalArgumentException("Định dạng ngày nhận hàng không hợp lệ");
+            }
+            if (isShipping && delDate.isBefore(saleLocalDate)) {
+                throw new IllegalArgumentException("Ngày khách nhận hàng không được nhỏ hơn ngày bán (" + saleLocalDate + ")");
+            }
+        }
+
+        if (isShipping) {
+            if (saleDetails.containsKey("shippingAddress")) {
+                String rawAddr = saleDetails.get("shippingAddress") != null
+                        ? saleDetails.get("shippingAddress").toString().trim()
+                        : "";
+                if (rawAddr.isEmpty()) {
+                    throw new IllegalArgumentException("Vui lòng nhập địa chỉ nhận hàng cho đơn gửi ship");
+                }
+            }
+            BigDecimal effectiveTotal = finalPrice != null ? finalPrice : BigDecimal.ZERO;
+            BigDecimal deposit = BigDecimal.ZERO;
+            if (saleDetails.containsKey("depositAmount") && saleDetails.get("depositAmount") != null
+                    && !saleDetails.get("depositAmount").toString().trim().isEmpty()) {
+                deposit = parseNonNegativeMoney(saleDetails.get("depositAmount"), "Tiền đặt cọc");
+            }
+            if (deposit.compareTo(effectiveTotal) > 0) {
+                throw new IllegalArgumentException("Tiền đặt cọc (" + deposit.toPlainString()
+                        + "đ) không được vượt quá tổng thanh toán của đơn hàng (" + effectiveTotal.toPlainString() + "đ)");
+            }
+            if (saleDetails.containsKey("codAmount") && saleDetails.get("codAmount") != null
+                    && !saleDetails.get("codAmount").toString().trim().isEmpty()) {
+                BigDecimal cod = parseNonNegativeMoney(saleDetails.get("codAmount"), "Tiền thu hộ COD");
+                if (deposit.add(cod).compareTo(effectiveTotal) > 0) {
+                    throw new IllegalArgumentException("Tổng tiền đặt cọc và thu hộ COD không được vượt quá tổng thanh toán của đơn hàng");
+                }
+            }
+        }
+    }
+
+    private BigDecimal parseNonNegativeMoney(Object raw, String fieldLabel) {
+        if (raw == null) return BigDecimal.ZERO;
+        String str = raw.toString().trim();
+        if (str.isEmpty()) return BigDecimal.ZERO;
+        if (str.startsWith("-")) {
+            throw new IllegalArgumentException(fieldLabel + " không được là số âm");
+        }
+        String clean = str.replaceAll("[^0-9.]", "");
+        if (clean.isEmpty()) return BigDecimal.ZERO;
+        try {
+            BigDecimal val = new BigDecimal(clean);
+            if (val.compareTo(BigDecimal.ZERO) < 0) {
+                throw new IllegalArgumentException(fieldLabel + " không được là số âm");
+            }
+            return val;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(fieldLabel + " không đúng định dạng số");
+        }
     }
 
     public Map<String, List<String>> getFilters() {

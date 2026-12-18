@@ -150,6 +150,9 @@ export default function HoaDonKhachHang({ customer, onBack, onCustomerUpdated })
     today.setHours(0, 0, 0, 0);
     let active = 0, expired = 0, voided = 0;
     orders.forEach(o => {
+      if (isCancelledOrReturned(o.orderStatus)) {
+        return;
+      }
       if (o.isWarrantyVoided || o.careStatus === 'DA_BAN_LAI' || o.careStatus === 'VOIDED') {
         voided++;
       } else if (o.warrantyExpiry) {
@@ -169,6 +172,9 @@ export default function HoaDonKhachHang({ customer, onBack, onCustomerUpdated })
     today.setHours(0, 0, 0, 0);
 
     return orders.filter(o => {
+      if (isCancelledOrReturned(o.orderStatus)) {
+        return false;
+      }
       if (warrantyFilter === 'VOIDED') {
         return o.isWarrantyVoided || o.careStatus === 'DA_BAN_LAI' || o.careStatus === 'VOIDED';
       }
@@ -190,10 +196,15 @@ export default function HoaDonKhachHang({ customer, onBack, onCustomerUpdated })
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const exp = new Date(expiryDate);
+    if (isNaN(exp.getTime())) return null;
     exp.setHours(0, 0, 0, 0);
     const diff = Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
-    if (diff > 0) {
-      return { active: true, text: `Còn ${diff} ngày BH`, days: diff };
+    if (diff >= 0) {
+      return {
+        active: true,
+        text: diff === 0 ? 'Hết hạn hôm nay' : `Còn ${diff} ngày BH`,
+        days: diff
+      };
     } else {
       return { active: false, text: `Hết hạn ${Math.abs(diff)} ngày trước`, days: diff };
     }

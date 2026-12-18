@@ -49,9 +49,11 @@ public interface CrmCustomerRepository extends JpaRepository<CrmCustomer, Long> 
                   AND s.warrantyExpiry >= CURRENT_DATE 
                   AND s.warrantyExpiry <= :expiringBefore
                   AND (s.careStatus IS NULL OR s.careStatus NOT IN ('DA_BAN_LAI', 'VOIDED'))
-                  AND LOWER(s.orderStatus) NOT LIKE '%hủy%'
-                  AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
-                  AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+                  AND (s.orderStatus IS NULL OR (
+                        LOWER(s.orderStatus) NOT LIKE '%hủy%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%cancel%'))
             ))
             OR (:filterType = 'WARRANTY_EXPIRED' AND EXISTS (
                 SELECT 1 FROM com.qkshop.tonkho.salesreport.SalesOrder s 
@@ -60,13 +62,17 @@ public interface CrmCustomerRepository extends JpaRepository<CrmCustomer, Long> 
                   AND s.warrantyExpiry IS NOT NULL 
                   AND s.warrantyExpiry < CURRENT_DATE
                   AND (s.careStatus IS NULL OR s.careStatus NOT IN ('DA_BAN_LAI', 'VOIDED'))
-                  AND LOWER(s.orderStatus) NOT LIKE '%hủy%'
-                  AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
-                  AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+                  AND (s.orderStatus IS NULL OR (
+                        LOWER(s.orderStatus) NOT LIKE '%hủy%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%cancel%'))
             ))
             OR ((:filterType = 'CARE_DUE' OR :filterType = 'MAINTENANCE_DUE') AND EXISTS (
                 SELECT 1 FROM com.qkshop.tonkho.salesreport.SalesOrder s 
                 WHERE s.crmCustomerId = c.id 
+                  AND (s.isShipping IS NULL OR s.isShipping = false OR s.isDelivered = true)
+                  AND (s.transactionId IS NULL OR s.transactionId NOT LIKE 'PK-KEM-%')
                   AND (
                       ( (s.orderCategory = 'MACHINE' OR s.orderCategory IS NULL)
                         AND (
@@ -75,57 +81,76 @@ public interface CrmCustomerRepository extends JpaRepository<CrmCustomer, Long> 
                             (s.nextCareDate IS NULL 
                              AND (s.careStatus IS NULL OR s.careStatus NOT IN ('HOAN_TAT_1_LAN', 'DA_VE_SINH', 'DA_BAN_LAI', 'VOIDED', 'DANG_HEN'))
                              AND (
-                                 ( (LOWER(s.segment) LIKE '%văn phòng%' OR LOWER(s.segment) LIKE '%van phong%' OR LOWER(s.segment) LIKE '%office%') AND s.saleDate <= :twelveMonthsAgo )
+                                 ( (LOWER(s.segment) LIKE '%văn phòng%' OR LOWER(s.segment) LIKE '%van phong%' OR LOWER(s.segment) LIKE '%office%')
+                                   AND ((s.isShipping = true AND s.deliveryDate IS NOT NULL AND s.deliveryDate <= :twelveMonthsAgoDate)
+                                     OR ((s.isShipping IS NULL OR s.isShipping = false OR s.deliveryDate IS NULL) AND s.saleDate <= :twelveMonthsAgo)) )
                                  OR
-                                 ( (s.segment IS NULL OR (LOWER(s.segment) NOT LIKE '%văn phòng%' AND LOWER(s.segment) NOT LIKE '%van phong%' AND LOWER(s.segment) NOT LIKE '%office%')) AND s.saleDate <= :sixMonthsAgo )
+                                 ( (s.segment IS NULL OR (LOWER(s.segment) NOT LIKE '%văn phòng%' AND LOWER(s.segment) NOT LIKE '%van phong%' AND LOWER(s.segment) NOT LIKE '%office%'))
+                                   AND ((s.isShipping = true AND s.deliveryDate IS NOT NULL AND s.deliveryDate <= :sixMonthsAgoDate)
+                                     OR ((s.isShipping IS NULL OR s.isShipping = false OR s.deliveryDate IS NULL) AND s.saleDate <= :sixMonthsAgo)) )
                              )
                             )
                         )
                       )
                       OR
-                      ( (s.orderCategory IN ('ACCESSORY', 'REPAIR'))
+                      ( (s.orderCategory IN ('ACCESSORY', 'PART', 'REPAIR'))
                         AND (s.careStatus IS NULL OR s.careStatus NOT IN ('HOAN_TAT_1_LAN', 'DA_BAN_LAI', 'VOIDED', 'DANG_HEN'))
-                        AND s.saleDate <= :sevenDaysAgo
+                        AND ((s.isShipping = true AND s.deliveryDate IS NOT NULL AND s.deliveryDate <= :sevenDaysAgoDate)
+                          OR ((s.isShipping IS NULL OR s.isShipping = false OR s.deliveryDate IS NULL) AND s.saleDate <= :sevenDaysAgo))
                       )
                   )
                   AND (s.careStatus IS NULL OR s.careStatus NOT IN ('DA_BAN_LAI', 'VOIDED', 'DANG_HEN'))
-                  AND LOWER(s.orderStatus) NOT LIKE '%hủy%'
-                  AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
-                  AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+                  AND (s.orderStatus IS NULL OR (
+                        LOWER(s.orderStatus) NOT LIKE '%hủy%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%cancel%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%chờ%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%đang%'))
             ) AND NOT EXISTS (
                 SELECT 1 FROM com.qkshop.tonkho.salesreport.SalesOrder s_hen 
                 WHERE s_hen.crmCustomerId = c.id 
                   AND s_hen.careStatus = 'DANG_HEN'
-                  AND LOWER(s_hen.orderStatus) NOT LIKE '%hủy%'
-                  AND LOWER(s_hen.orderStatus) NOT LIKE '%huỷ%'
-                  AND LOWER(s_hen.orderStatus) NOT LIKE '%trả%'
+                  AND (s_hen.orderStatus IS NULL OR (
+                        LOWER(s_hen.orderStatus) NOT LIKE '%hủy%'
+                    AND LOWER(s_hen.orderStatus) NOT LIKE '%huỷ%'
+                    AND LOWER(s_hen.orderStatus) NOT LIKE '%trả%'
+                    AND LOWER(s_hen.orderStatus) NOT LIKE '%cancel%'))
             ))
             OR (:filterType = 'APPOINTMENT_SET' AND EXISTS (
                 SELECT 1 FROM com.qkshop.tonkho.salesreport.SalesOrder s 
                 WHERE s.crmCustomerId = c.id 
                   AND s.careStatus = 'DANG_HEN'
-                  AND LOWER(s.orderStatus) NOT LIKE '%hủy%'
-                  AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
-                  AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+                  AND (s.orderStatus IS NULL OR (
+                        LOWER(s.orderStatus) NOT LIKE '%hủy%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%cancel%'))
             ))
             OR (:filterType = 'CARE_COMPLETED' AND EXISTS (
                 SELECT 1 FROM com.qkshop.tonkho.salesreport.SalesOrder s 
                 WHERE s.crmCustomerId = c.id 
                   AND (s.careStatus = 'DA_VE_SINH' OR s.careStatus = 'HOAN_TAT_1_LAN')
                   AND (s.careStatus IS NULL OR s.careStatus NOT IN ('DA_BAN_LAI', 'VOIDED'))
-                  AND LOWER(s.orderStatus) NOT LIKE '%hủy%'
-                  AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
-                  AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+                  AND (s.orderStatus IS NULL OR (
+                        LOWER(s.orderStatus) NOT LIKE '%hủy%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%cancel%'))
             ) AND NOT EXISTS (
                 SELECT 1 FROM com.qkshop.tonkho.salesreport.SalesOrder s_hen 
                 WHERE s_hen.crmCustomerId = c.id 
                   AND s_hen.careStatus = 'DANG_HEN'
-                  AND LOWER(s_hen.orderStatus) NOT LIKE '%hủy%'
-                  AND LOWER(s_hen.orderStatus) NOT LIKE '%huỷ%'
-                  AND LOWER(s_hen.orderStatus) NOT LIKE '%trả%'
+                  AND (s_hen.orderStatus IS NULL OR (
+                        LOWER(s_hen.orderStatus) NOT LIKE '%hủy%'
+                    AND LOWER(s_hen.orderStatus) NOT LIKE '%huỷ%'
+                    AND LOWER(s_hen.orderStatus) NOT LIKE '%trả%'
+                    AND LOWER(s_hen.orderStatus) NOT LIKE '%cancel%'))
             ) AND NOT EXISTS (
                 SELECT 1 FROM com.qkshop.tonkho.salesreport.SalesOrder s2 
                 WHERE s2.crmCustomerId = c.id 
+                  AND (s2.isShipping IS NULL OR s2.isShipping = false OR s2.isDelivered = true)
+                  AND (s2.transactionId IS NULL OR s2.transactionId NOT LIKE 'PK-KEM-%')
                   AND (
                       ( (s2.orderCategory = 'MACHINE' OR s2.orderCategory IS NULL)
                         AND (
@@ -134,23 +159,32 @@ public interface CrmCustomerRepository extends JpaRepository<CrmCustomer, Long> 
                             (s2.nextCareDate IS NULL 
                              AND (s2.careStatus IS NULL OR s2.careStatus NOT IN ('HOAN_TAT_1_LAN', 'DA_VE_SINH', 'DA_BAN_LAI', 'VOIDED', 'DANG_HEN'))
                              AND (
-                                 ( (LOWER(s2.segment) LIKE '%văn phòng%' OR LOWER(s2.segment) LIKE '%van phong%' OR LOWER(s2.segment) LIKE '%office%') AND s2.saleDate <= :twelveMonthsAgo )
+                                 ( (LOWER(s2.segment) LIKE '%văn phòng%' OR LOWER(s2.segment) LIKE '%van phong%' OR LOWER(s2.segment) LIKE '%office%')
+                                   AND ((s2.isShipping = true AND s2.deliveryDate IS NOT NULL AND s2.deliveryDate <= :twelveMonthsAgoDate)
+                                     OR ((s2.isShipping IS NULL OR s2.isShipping = false OR s2.deliveryDate IS NULL) AND s2.saleDate <= :twelveMonthsAgo)) )
                                  OR
-                                 ( (s2.segment IS NULL OR (LOWER(s2.segment) NOT LIKE '%văn phòng%' AND LOWER(s2.segment) NOT LIKE '%van phong%' AND LOWER(s2.segment) NOT LIKE '%office%')) AND s2.saleDate <= :sixMonthsAgo )
+                                 ( (s2.segment IS NULL OR (LOWER(s2.segment) NOT LIKE '%văn phòng%' AND LOWER(s2.segment) NOT LIKE '%van phong%' AND LOWER(s2.segment) NOT LIKE '%office%'))
+                                   AND ((s2.isShipping = true AND s2.deliveryDate IS NOT NULL AND s2.deliveryDate <= :sixMonthsAgoDate)
+                                     OR ((s2.isShipping IS NULL OR s2.isShipping = false OR s2.deliveryDate IS NULL) AND s2.saleDate <= :sixMonthsAgo)) )
                              )
                             )
                         )
                       )
                       OR
-                      ( (s2.orderCategory IN ('ACCESSORY', 'REPAIR'))
+                      ( (s2.orderCategory IN ('ACCESSORY', 'PART', 'REPAIR'))
                         AND (s2.careStatus IS NULL OR s2.careStatus NOT IN ('HOAN_TAT_1_LAN', 'DA_BAN_LAI', 'VOIDED', 'DANG_HEN'))
-                        AND s2.saleDate <= :sevenDaysAgo
+                        AND ((s2.isShipping = true AND s2.deliveryDate IS NOT NULL AND s2.deliveryDate <= :sevenDaysAgoDate)
+                          OR ((s2.isShipping IS NULL OR s2.isShipping = false OR s2.deliveryDate IS NULL) AND s2.saleDate <= :sevenDaysAgo))
                       )
                   )
                   AND (s2.careStatus IS NULL OR s2.careStatus NOT IN ('DA_BAN_LAI', 'VOIDED'))
-                  AND LOWER(s2.orderStatus) NOT LIKE '%hủy%'
-                  AND LOWER(s2.orderStatus) NOT LIKE '%huỷ%'
-                  AND LOWER(s2.orderStatus) NOT LIKE '%trả%'
+                  AND (s2.orderStatus IS NULL OR (
+                        LOWER(s2.orderStatus) NOT LIKE '%hủy%'
+                    AND LOWER(s2.orderStatus) NOT LIKE '%huỷ%'
+                    AND LOWER(s2.orderStatus) NOT LIKE '%trả%'
+                    AND LOWER(s2.orderStatus) NOT LIKE '%cancel%'
+                    AND LOWER(s2.orderStatus) NOT LIKE '%chờ%'
+                    AND LOWER(s2.orderStatus) NOT LIKE '%đang%'))
             ))
           )
         """)
@@ -161,6 +195,9 @@ public interface CrmCustomerRepository extends JpaRepository<CrmCustomer, Long> 
             @Param("sixMonthsAgo") LocalDateTime sixMonthsAgo,
             @Param("twelveMonthsAgo") LocalDateTime twelveMonthsAgo,
             @Param("sevenDaysAgo") LocalDateTime sevenDaysAgo,
+            @Param("sixMonthsAgoDate") LocalDate sixMonthsAgoDate,
+            @Param("twelveMonthsAgoDate") LocalDate twelveMonthsAgoDate,
+            @Param("sevenDaysAgoDate") LocalDate sevenDaysAgoDate,
             Pageable pageable);
 
     @Query("""
@@ -173,9 +210,11 @@ public interface CrmCustomerRepository extends JpaRepository<CrmCustomer, Long> 
               AND s.warrantyExpiry >= CURRENT_DATE 
               AND s.warrantyExpiry <= :expiringBefore
               AND (s.careStatus IS NULL OR s.careStatus NOT IN ('DA_BAN_LAI', 'VOIDED'))
-              AND LOWER(s.orderStatus) NOT LIKE '%hủy%'
-              AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
-              AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+              AND (s.orderStatus IS NULL OR (
+                    LOWER(s.orderStatus) NOT LIKE '%hủy%'
+                AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
+                AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+                AND LOWER(s.orderStatus) NOT LIKE '%cancel%'))
         )
         """)
     long countWarrantyExpiring(@Param("expiringBefore") LocalDate expiringBefore);
@@ -189,9 +228,11 @@ public interface CrmCustomerRepository extends JpaRepository<CrmCustomer, Long> 
               AND s.warrantyExpiry IS NOT NULL 
               AND s.warrantyExpiry < CURRENT_DATE
               AND (s.careStatus IS NULL OR s.careStatus NOT IN ('DA_BAN_LAI', 'VOIDED'))
-              AND LOWER(s.orderStatus) NOT LIKE '%hủy%'
-              AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
-              AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+              AND (s.orderStatus IS NULL OR (
+                    LOWER(s.orderStatus) NOT LIKE '%hủy%'
+                AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
+                AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+                AND LOWER(s.orderStatus) NOT LIKE '%cancel%'))
         )
         """)
     long countWarrantyExpired();
@@ -201,6 +242,57 @@ public interface CrmCustomerRepository extends JpaRepository<CrmCustomer, Long> 
         WHERE EXISTS (
             SELECT 1 FROM com.qkshop.tonkho.salesreport.SalesOrder s 
             WHERE s.crmCustomerId = c.id 
+              AND (s.isShipping IS NULL OR s.isShipping = false OR s.isDelivered = true)
+              AND (s.orderCategory = 'MACHINE' OR s.orderCategory IS NULL)
+              AND (
+                  (s.nextCareDate IS NOT NULL AND s.nextCareDate <= CURRENT_DATE AND (s.careStatus IS NULL OR s.careStatus NOT IN ('DANG_HEN', 'DA_BAN_LAI', 'VOIDED')))
+                  OR
+                  (s.nextCareDate IS NULL 
+                   AND (s.careStatus IS NULL OR s.careStatus NOT IN ('HOAN_TAT_1_LAN', 'DA_VE_SINH', 'DA_BAN_LAI', 'VOIDED', 'DANG_HEN'))
+                   AND (
+                       ( (LOWER(s.segment) LIKE '%văn phòng%' OR LOWER(s.segment) LIKE '%van phong%' OR LOWER(s.segment) LIKE '%office%')
+                         AND ((s.isShipping = true AND s.deliveryDate IS NOT NULL AND s.deliveryDate <= :twelveMonthsAgoDate)
+                           OR ((s.isShipping IS NULL OR s.isShipping = false OR s.deliveryDate IS NULL) AND s.saleDate <= :twelveMonthsAgo)) )
+                       OR
+                       ( (s.segment IS NULL OR (LOWER(s.segment) NOT LIKE '%văn phòng%' AND LOWER(s.segment) NOT LIKE '%van phong%' AND LOWER(s.segment) NOT LIKE '%office%'))
+                         AND ((s.isShipping = true AND s.deliveryDate IS NOT NULL AND s.deliveryDate <= :sixMonthsAgoDate)
+                           OR ((s.isShipping IS NULL OR s.isShipping = false OR s.deliveryDate IS NULL) AND s.saleDate <= :sixMonthsAgo)) )
+                   )
+                  )
+              )
+              AND (s.careStatus IS NULL OR s.careStatus NOT IN ('DA_BAN_LAI', 'VOIDED', 'DANG_HEN'))
+              AND (s.orderStatus IS NULL OR (
+                    LOWER(s.orderStatus) NOT LIKE '%hủy%'
+                AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
+                AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+                AND LOWER(s.orderStatus) NOT LIKE '%cancel%'
+                AND LOWER(s.orderStatus) NOT LIKE '%chờ%'
+                AND LOWER(s.orderStatus) NOT LIKE '%đang%'))
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM com.qkshop.tonkho.salesreport.SalesOrder s_hen 
+            WHERE s_hen.crmCustomerId = c.id 
+              AND s_hen.careStatus = 'DANG_HEN'
+              AND (s_hen.orderStatus IS NULL OR (
+                    LOWER(s_hen.orderStatus) NOT LIKE '%hủy%'
+                AND LOWER(s_hen.orderStatus) NOT LIKE '%huỷ%'
+                AND LOWER(s_hen.orderStatus) NOT LIKE '%trả%'
+                AND LOWER(s_hen.orderStatus) NOT LIKE '%cancel%'))
+        )
+        """)
+    long countMaintenanceDue(
+            @Param("sixMonthsAgo") LocalDateTime sixMonthsAgo,
+            @Param("twelveMonthsAgo") LocalDateTime twelveMonthsAgo,
+            @Param("sixMonthsAgoDate") LocalDate sixMonthsAgoDate,
+            @Param("twelveMonthsAgoDate") LocalDate twelveMonthsAgoDate);
+
+    @Query("""
+        SELECT COUNT(DISTINCT c.id) FROM CrmCustomer c
+        WHERE EXISTS (
+            SELECT 1 FROM com.qkshop.tonkho.salesreport.SalesOrder s 
+            WHERE s.crmCustomerId = c.id 
+              AND (s.isShipping IS NULL OR s.isShipping = false OR s.isDelivered = true)
+              AND (s.transactionId IS NULL OR s.transactionId NOT LIKE 'PK-KEM-%')
               AND (
                   ( (s.orderCategory = 'MACHINE' OR s.orderCategory IS NULL)
                     AND (
@@ -209,37 +301,51 @@ public interface CrmCustomerRepository extends JpaRepository<CrmCustomer, Long> 
                         (s.nextCareDate IS NULL 
                          AND (s.careStatus IS NULL OR s.careStatus NOT IN ('HOAN_TAT_1_LAN', 'DA_VE_SINH', 'DA_BAN_LAI', 'VOIDED', 'DANG_HEN'))
                          AND (
-                             ( (LOWER(s.segment) LIKE '%văn phòng%' OR LOWER(s.segment) LIKE '%van phong%' OR LOWER(s.segment) LIKE '%office%') AND s.saleDate <= :twelveMonthsAgo )
+                             ( (LOWER(s.segment) LIKE '%văn phòng%' OR LOWER(s.segment) LIKE '%van phong%' OR LOWER(s.segment) LIKE '%office%')
+                               AND ((s.isShipping = true AND s.deliveryDate IS NOT NULL AND s.deliveryDate <= :twelveMonthsAgoDate)
+                                 OR ((s.isShipping IS NULL OR s.isShipping = false OR s.deliveryDate IS NULL) AND s.saleDate <= :twelveMonthsAgo)) )
                              OR
-                             ( (s.segment IS NULL OR (LOWER(s.segment) NOT LIKE '%văn phòng%' AND LOWER(s.segment) NOT LIKE '%van phong%' AND LOWER(s.segment) NOT LIKE '%office%')) AND s.saleDate <= :sixMonthsAgo )
+                             ( (s.segment IS NULL OR (LOWER(s.segment) NOT LIKE '%văn phòng%' AND LOWER(s.segment) NOT LIKE '%van phong%' AND LOWER(s.segment) NOT LIKE '%office%'))
+                               AND ((s.isShipping = true AND s.deliveryDate IS NOT NULL AND s.deliveryDate <= :sixMonthsAgoDate)
+                                 OR ((s.isShipping IS NULL OR s.isShipping = false OR s.deliveryDate IS NULL) AND s.saleDate <= :sixMonthsAgo)) )
                          )
                         )
                     )
                   )
                   OR
-                  ( (s.orderCategory IN ('ACCESSORY', 'REPAIR'))
+                  ( (s.orderCategory IN ('ACCESSORY', 'PART', 'REPAIR'))
                     AND (s.careStatus IS NULL OR s.careStatus NOT IN ('HOAN_TAT_1_LAN', 'DA_BAN_LAI', 'VOIDED', 'DANG_HEN'))
-                    AND s.saleDate <= :sevenDaysAgo
+                    AND ((s.isShipping = true AND s.deliveryDate IS NOT NULL AND s.deliveryDate <= :sevenDaysAgoDate)
+                      OR ((s.isShipping IS NULL OR s.isShipping = false OR s.deliveryDate IS NULL) AND s.saleDate <= :sevenDaysAgo))
                   )
               )
               AND (s.careStatus IS NULL OR s.careStatus NOT IN ('DA_BAN_LAI', 'VOIDED', 'DANG_HEN'))
-              AND LOWER(s.orderStatus) NOT LIKE '%hủy%'
-              AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
-              AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+              AND (s.orderStatus IS NULL OR (
+                    LOWER(s.orderStatus) NOT LIKE '%hủy%'
+                AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
+                AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+                AND LOWER(s.orderStatus) NOT LIKE '%cancel%'
+                AND LOWER(s.orderStatus) NOT LIKE '%chờ%'
+                AND LOWER(s.orderStatus) NOT LIKE '%đang%'))
         )
         AND NOT EXISTS (
             SELECT 1 FROM com.qkshop.tonkho.salesreport.SalesOrder s_hen 
             WHERE s_hen.crmCustomerId = c.id 
               AND s_hen.careStatus = 'DANG_HEN'
-              AND LOWER(s_hen.orderStatus) NOT LIKE '%hủy%'
-              AND LOWER(s_hen.orderStatus) NOT LIKE '%huỷ%'
-              AND LOWER(s_hen.orderStatus) NOT LIKE '%trả%'
+              AND (s_hen.orderStatus IS NULL OR (
+                    LOWER(s_hen.orderStatus) NOT LIKE '%hủy%'
+                AND LOWER(s_hen.orderStatus) NOT LIKE '%huỷ%'
+                AND LOWER(s_hen.orderStatus) NOT LIKE '%trả%'
+                AND LOWER(s_hen.orderStatus) NOT LIKE '%cancel%'))
         )
         """)
     long countCareDue(
             @Param("sixMonthsAgo") LocalDateTime sixMonthsAgo,
             @Param("twelveMonthsAgo") LocalDateTime twelveMonthsAgo,
-            @Param("sevenDaysAgo") LocalDateTime sevenDaysAgo);
+            @Param("sevenDaysAgo") LocalDateTime sevenDaysAgo,
+            @Param("sixMonthsAgoDate") LocalDate sixMonthsAgoDate,
+            @Param("twelveMonthsAgoDate") LocalDate twelveMonthsAgoDate,
+            @Param("sevenDaysAgoDate") LocalDate sevenDaysAgoDate);
 
     @Query("""
         SELECT COUNT(DISTINCT c.id) FROM CrmCustomer c
@@ -247,9 +353,11 @@ public interface CrmCustomerRepository extends JpaRepository<CrmCustomer, Long> 
             SELECT 1 FROM com.qkshop.tonkho.salesreport.SalesOrder s 
             WHERE s.crmCustomerId = c.id 
               AND s.careStatus = 'DANG_HEN'
-              AND LOWER(s.orderStatus) NOT LIKE '%hủy%'
-              AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
-              AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+              AND (s.orderStatus IS NULL OR (
+                    LOWER(s.orderStatus) NOT LIKE '%hủy%'
+                AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
+                AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+                AND LOWER(s.orderStatus) NOT LIKE '%cancel%'))
         )
         """)
     long countAppointments();
@@ -261,19 +369,25 @@ public interface CrmCustomerRepository extends JpaRepository<CrmCustomer, Long> 
             WHERE s.crmCustomerId = c.id 
               AND (s.careStatus = 'DA_VE_SINH' OR s.careStatus = 'HOAN_TAT_1_LAN')
               AND (s.careStatus IS NULL OR s.careStatus NOT IN ('DA_BAN_LAI', 'VOIDED'))
-              AND LOWER(s.orderStatus) NOT LIKE '%hủy%'
-              AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
-              AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+              AND (s.orderStatus IS NULL OR (
+                    LOWER(s.orderStatus) NOT LIKE '%hủy%'
+                AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
+                AND LOWER(s.orderStatus) NOT LIKE '%trả%'
+                AND LOWER(s.orderStatus) NOT LIKE '%cancel%'))
         ) AND NOT EXISTS (
             SELECT 1 FROM com.qkshop.tonkho.salesreport.SalesOrder s_hen 
             WHERE s_hen.crmCustomerId = c.id 
               AND s_hen.careStatus = 'DANG_HEN'
-              AND LOWER(s_hen.orderStatus) NOT LIKE '%hủy%'
-              AND LOWER(s_hen.orderStatus) NOT LIKE '%huỷ%'
-              AND LOWER(s_hen.orderStatus) NOT LIKE '%trả%'
+              AND (s_hen.orderStatus IS NULL OR (
+                    LOWER(s_hen.orderStatus) NOT LIKE '%hủy%'
+                AND LOWER(s_hen.orderStatus) NOT LIKE '%huỷ%'
+                AND LOWER(s_hen.orderStatus) NOT LIKE '%trả%'
+                AND LOWER(s_hen.orderStatus) NOT LIKE '%cancel%'))
         ) AND NOT EXISTS (
             SELECT 1 FROM com.qkshop.tonkho.salesreport.SalesOrder s2 
             WHERE s2.crmCustomerId = c.id 
+              AND (s2.isShipping IS NULL OR s2.isShipping = false OR s2.isDelivered = true)
+              AND (s2.transactionId IS NULL OR s2.transactionId NOT LIKE 'PK-KEM-%')
               AND (
                   ( (s2.orderCategory = 'MACHINE' OR s2.orderCategory IS NULL)
                     AND (
@@ -282,27 +396,39 @@ public interface CrmCustomerRepository extends JpaRepository<CrmCustomer, Long> 
                         (s2.nextCareDate IS NULL 
                          AND (s2.careStatus IS NULL OR s2.careStatus NOT IN ('HOAN_TAT_1_LAN', 'DA_VE_SINH', 'DA_BAN_LAI', 'VOIDED', 'DANG_HEN'))
                          AND (
-                             ( (LOWER(s2.segment) LIKE '%văn phòng%' OR LOWER(s2.segment) LIKE '%van phong%' OR LOWER(s2.segment) LIKE '%office%') AND s2.saleDate <= :twelveMonthsAgo )
+                             ( (LOWER(s2.segment) LIKE '%văn phòng%' OR LOWER(s2.segment) LIKE '%van phong%' OR LOWER(s2.segment) LIKE '%office%')
+                               AND ((s2.isShipping = true AND s2.deliveryDate IS NOT NULL AND s2.deliveryDate <= :twelveMonthsAgoDate)
+                                 OR ((s2.isShipping IS NULL OR s2.isShipping = false OR s2.deliveryDate IS NULL) AND s2.saleDate <= :twelveMonthsAgo)) )
                              OR
-                             ( (s2.segment IS NULL OR (LOWER(s2.segment) NOT LIKE '%văn phòng%' AND LOWER(s2.segment) NOT LIKE '%van phong%' AND LOWER(s2.segment) NOT LIKE '%office%')) AND s2.saleDate <= :sixMonthsAgo )
+                             ( (s2.segment IS NULL OR (LOWER(s2.segment) NOT LIKE '%văn phòng%' AND LOWER(s2.segment) NOT LIKE '%van phong%' AND LOWER(s2.segment) NOT LIKE '%office%'))
+                               AND ((s2.isShipping = true AND s2.deliveryDate IS NOT NULL AND s2.deliveryDate <= :sixMonthsAgoDate)
+                                 OR ((s2.isShipping IS NULL OR s2.isShipping = false OR s2.deliveryDate IS NULL) AND s2.saleDate <= :sixMonthsAgo)) )
                          )
                         )
                     )
                   )
                   OR
-                  ( (s2.orderCategory IN ('ACCESSORY', 'REPAIR'))
+                  ( (s2.orderCategory IN ('ACCESSORY', 'PART', 'REPAIR'))
                     AND (s2.careStatus IS NULL OR s2.careStatus NOT IN ('HOAN_TAT_1_LAN', 'DA_BAN_LAI', 'VOIDED', 'DANG_HEN'))
-                    AND s2.saleDate <= :sevenDaysAgo
+                    AND ((s2.isShipping = true AND s2.deliveryDate IS NOT NULL AND s2.deliveryDate <= :sevenDaysAgoDate)
+                      OR ((s2.isShipping IS NULL OR s2.isShipping = false OR s2.deliveryDate IS NULL) AND s2.saleDate <= :sevenDaysAgo))
                   )
               )
               AND (s2.careStatus IS NULL OR s2.careStatus NOT IN ('DA_BAN_LAI', 'VOIDED'))
-              AND LOWER(s2.orderStatus) NOT LIKE '%hủy%'
-              AND LOWER(s2.orderStatus) NOT LIKE '%huỷ%'
-              AND LOWER(s2.orderStatus) NOT LIKE '%trả%'
+              AND (s2.orderStatus IS NULL OR (
+                    LOWER(s2.orderStatus) NOT LIKE '%hủy%'
+                AND LOWER(s2.orderStatus) NOT LIKE '%huỷ%'
+                AND LOWER(s2.orderStatus) NOT LIKE '%trả%'
+                AND LOWER(s2.orderStatus) NOT LIKE '%cancel%'
+                AND LOWER(s2.orderStatus) NOT LIKE '%chờ%'
+                AND LOWER(s2.orderStatus) NOT LIKE '%đang%'))
         )
         """)
     long countCareCompleted(
             @Param("sixMonthsAgo") LocalDateTime sixMonthsAgo,
             @Param("twelveMonthsAgo") LocalDateTime twelveMonthsAgo,
-            @Param("sevenDaysAgo") LocalDateTime sevenDaysAgo);
+            @Param("sevenDaysAgo") LocalDateTime sevenDaysAgo,
+            @Param("sixMonthsAgoDate") LocalDate sixMonthsAgoDate,
+            @Param("twelveMonthsAgoDate") LocalDate twelveMonthsAgoDate,
+            @Param("sevenDaysAgoDate") LocalDate sevenDaysAgoDate);
 }

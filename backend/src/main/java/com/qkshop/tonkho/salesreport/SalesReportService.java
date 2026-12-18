@@ -520,140 +520,74 @@ public class SalesReportService {
 
     @Transactional(readOnly = true)
     public org.springframework.core.io.ByteArrayResource generateSalesReportExcel(String preset, LocalDate customFrom, LocalDate customTo) {
+        return generateSalesReportExcel(preset, customFrom, customTo, null, null, null, null);
+    }
+
+    /**
+     * Xuất TOÀN BỘ đơn hàng hoàn tất trong kỳ ra Excel, cho phép lọc ngành hàng / hình thức bán / nhân viên và chọn cột.
+     *
+     * @param category     MACHINE | ACCESSORY | PART | REPAIR (rỗng = tất cả)
+     * @param shipping     SHIP | STORE (rỗng = tất cả)
+     * @param salesperson  tên nhân viên bán (rỗng = tất cả, so khớp không phân biệt hoa thường)
+     */
+    @Transactional(readOnly = true)
+    public org.springframework.core.io.ByteArrayResource generateSalesReportExcel(String preset, LocalDate customFrom, LocalDate customTo,
+                                                                                String category, String shipping, String salesperson,
+                                                                                String columns) {
+        com.qkshop.tonkho.core.export.ExcelExportHelper.validateRange(customFrom, customTo);
         PeriodWindow window = resolvePeriodWindow(preset, customFrom, customTo);
         LocalDateTime currentStart = window.startDate.atStartOfDay();
         LocalDateTime currentEnd = window.endDate.atTime(23, 59, 59, 999999999);
 
-        List<SalesOrder> orders = salesOrderRepo.findCompletedOrdersInPeriod(currentStart, currentEnd);
+        String cat = category == null ? "" : category.trim().toUpperCase(java.util.Locale.ROOT);
+        String ship = shipping == null ? "" : shipping.trim().toUpperCase(java.util.Locale.ROOT);
+        String staff = salesperson == null ? "" : salesperson.trim();
 
-        try (org.apache.poi.xssf.usermodel.XSSFWorkbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
-             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
-
-            org.apache.poi.ss.usermodel.Sheet sheet = workbook.createSheet("Bao_Cao_Doanh_So");
-
-            // Header Style
-            org.apache.poi.ss.usermodel.CellStyle headerStyle = workbook.createCellStyle();
-            org.apache.poi.ss.usermodel.Font font = workbook.createFont();
-            font.setBold(true);
-            font.setColor(org.apache.poi.ss.usermodel.IndexedColors.WHITE.getIndex());
-            headerStyle.setFont(font);
-            headerStyle.setFillForegroundColor(org.apache.poi.ss.usermodel.IndexedColors.DARK_BLUE.getIndex());
-            headerStyle.setFillPattern(org.apache.poi.ss.usermodel.FillPatternType.SOLID_FOREGROUND);
-            headerStyle.setAlignment(org.apache.poi.ss.usermodel.HorizontalAlignment.CENTER);
-
-            // Currency Style
-            org.apache.poi.ss.usermodel.CellStyle currencyStyle = workbook.createCellStyle();
-            org.apache.poi.ss.usermodel.DataFormat df = workbook.createDataFormat();
-            currencyStyle.setDataFormat(df.getFormat("#,##0"));
-
-            // Bold Currency Style
-            org.apache.poi.ss.usermodel.CellStyle boldCurrencyStyle = workbook.createCellStyle();
-            org.apache.poi.ss.usermodel.Font boldFont = workbook.createFont();
-            boldFont.setBold(true);
-            boldCurrencyStyle.setFont(boldFont);
-            boldCurrencyStyle.setDataFormat(df.getFormat("#,##0"));
-
-            String[] headers = {
-                    "STT", "Mã đơn hàng", "Ngày bán / Giao", "Tên khách hàng", "Số điện thoại",
-                    "Phân loại khách", "Ngành hàng", "Tên sản phẩm / Dòng máy", "Số Serial",
-                    "Cấu hình chi tiết", "Gói bảo hành", "Hạn bảo hành", "Hình thức bán",
-                    "Đơn giá niêm yết (VNĐ)", "Chiết khấu (VNĐ)", "Thực thu (VNĐ)", "Nhân viên bán", "Nguồn chốt"
-            };
-
-            org.apache.poi.ss.usermodel.Row headerRow = sheet.createRow(0);
-            for (int i = 0; i < headers.length; i++) {
-                org.apache.poi.ss.usermodel.Cell cell = headerRow.createCell(i);
-                cell.setCellValue(headers[i]);
-                cell.setCellStyle(headerStyle);
-            }
-
-            int rowIdx = 1;
-            java.math.BigDecimal totalGross = java.math.BigDecimal.ZERO;
-            java.math.BigDecimal totalDisc = java.math.BigDecimal.ZERO;
-            java.math.BigDecimal totalNet = java.math.BigDecimal.ZERO;
-
-            DateTimeFormatter dtf = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-            DateTimeFormatter dfDate = DateTimeFormatter.ofPattern("dd/MM/yyyy");
-
-            for (SalesOrder o : orders) {
-                org.apache.poi.ss.usermodel.Row row = sheet.createRow(rowIdx++);
-                row.createCell(0).setCellValue(rowIdx - 1);
-                row.createCell(1).setCellValue(o.getTransactionId() != null ? o.getTransactionId() : "");
-                row.createCell(2).setCellValue(o.getSaleDate() != null ? o.getSaleDate().format(dtf) : "");
-                row.createCell(3).setCellValue(o.getCustomerName() != null ? o.getCustomerName() : "Khách vãng lai");
-                row.createCell(4).setCellValue(o.getCustomerPhone() != null ? o.getCustomerPhone() : "");
-                row.createCell(5).setCellValue(o.getCustomerType() != null ? o.getCustomerType() : "");
-
-                String catText = "Máy móc";
-                if ("ACCESSORY".equalsIgnoreCase(o.getOrderCategory())) catText = "Phụ kiện";
-                else if ("PART".equalsIgnoreCase(o.getOrderCategory())) catText = "Linh kiện";
-                else if ("REPAIR".equalsIgnoreCase(o.getOrderCategory())) catText = "Dịch vụ sửa chữa";
-                row.createCell(6).setCellValue(catText);
-
-                row.createCell(7).setCellValue(o.getProductName() != null ? o.getProductName() : (o.getModelName() != null ? o.getModelName() : ""));
-                row.createCell(8).setCellValue(o.getSerialKeys() != null ? o.getSerialKeys() : "");
-                row.createCell(9).setCellValue(o.getConfigSummary() != null ? o.getConfigSummary() : "");
-                row.createCell(10).setCellValue(o.getWarrantyPeriod() != null ? o.getWarrantyPeriod() : "");
-                row.createCell(11).setCellValue(o.getWarrantyExpiry() != null ? o.getWarrantyExpiry().format(dfDate) : "");
-
-                String shipText = Boolean.TRUE.equals(o.getIsShipping())
-                        ? ("Đơn ship xa" + (Boolean.TRUE.equals(o.getIsDelivered()) ? " (Đã nhận)" : " (Chờ giao)"))
-                        : "Tại cửa hàng";
-                row.createCell(12).setCellValue(shipText);
-
-                java.math.BigDecimal gross = o.getGrossRevenue() != null ? o.getGrossRevenue() : java.math.BigDecimal.ZERO;
-                java.math.BigDecimal disc = o.getDiscount() != null ? o.getDiscount() : java.math.BigDecimal.ZERO;
-                java.math.BigDecimal net = o.getNetRevenue() != null ? o.getNetRevenue() : java.math.BigDecimal.ZERO;
-
-                totalGross = totalGross.add(gross);
-                totalDisc = totalDisc.add(disc);
-                totalNet = totalNet.add(net);
-
-                org.apache.poi.ss.usermodel.Cell c13 = row.createCell(13);
-                c13.setCellValue(gross.doubleValue());
-                c13.setCellStyle(currencyStyle);
-
-                org.apache.poi.ss.usermodel.Cell c14 = row.createCell(14);
-                c14.setCellValue(disc.doubleValue());
-                c14.setCellStyle(currencyStyle);
-
-                org.apache.poi.ss.usermodel.Cell c15 = row.createCell(15);
-                c15.setCellValue(net.doubleValue());
-                c15.setCellStyle(currencyStyle);
-
-                row.createCell(16).setCellValue(o.getSalesperson() != null ? o.getSalesperson() : "");
-                row.createCell(17).setCellValue(o.getNormalizedSource() != null ? o.getNormalizedSource() : (o.getLastSource() != null ? o.getLastSource() : ""));
-            }
-
-            // Dòng tổng cộng
-            org.apache.poi.ss.usermodel.Row totalRow = sheet.createRow(rowIdx);
-            org.apache.poi.ss.usermodel.Cell totalLabel = totalRow.createCell(0);
-            totalLabel.setCellValue("TỔNG CỘNG (" + orders.size() + " ĐƠN HÀNG)");
-            org.apache.poi.ss.usermodel.CellStyle totalLabelStyle = workbook.createCellStyle();
-            totalLabelStyle.setFont(boldFont);
-            totalLabel.setCellStyle(totalLabelStyle);
-
-            org.apache.poi.ss.usermodel.Cell tc13 = totalRow.createCell(13);
-            tc13.setCellValue(totalGross.doubleValue());
-            tc13.setCellStyle(boldCurrencyStyle);
-
-            org.apache.poi.ss.usermodel.Cell tc14 = totalRow.createCell(14);
-            tc14.setCellValue(totalDisc.doubleValue());
-            tc14.setCellStyle(boldCurrencyStyle);
-
-            org.apache.poi.ss.usermodel.Cell tc15 = totalRow.createCell(15);
-            tc15.setCellValue(totalNet.doubleValue());
-            tc15.setCellStyle(boldCurrencyStyle);
-
-            for (int i = 0; i < headers.length; i++) {
-                sheet.autoSizeColumn(i);
-            }
-
-            workbook.write(out);
-            return new org.springframework.core.io.ByteArrayResource(out.toByteArray());
-        } catch (Exception e) {
-            log.error("[SALES_REPORT] Lỗi xuất file Excel báo cáo doanh số: ", e);
-            throw new RuntimeException("Không thể tạo file Excel báo cáo bán hàng: " + e.getMessage(), e);
-        }
+        List<SalesOrder> orders = salesOrderRepo.findCompletedOrdersInPeriod(currentStart, currentEnd).stream()
+                .filter(o -> cat.isEmpty() || cat.equals(categoryCode(o)))
+                .filter(o -> ship.isEmpty() || ("SHIP".equals(ship) == Boolean.TRUE.equals(o.getIsShipping())))
+                .filter(o -> staff.isEmpty() || staff.equalsIgnoreCase(o.getSalesperson() == null ? "" : o.getSalesperson().trim()))
+                .toList();
+        log.info("[SALES_REPORT] Xuất Excel {} đơn hàng ({} -> {})", orders.size(), window.startDate, window.endDate);
+        return com.qkshop.tonkho.core.export.ExcelExportHelper.build("Bao_Cao_Doanh_So", SALES_COLUMNS, columns, orders, true);
     }
+
+    private static String categoryCode(SalesOrder o) {
+        String c = o.getOrderCategory() == null ? "" : o.getOrderCategory().toUpperCase(java.util.Locale.ROOT);
+        return switch (c) {
+            case "ACCESSORY", "PART", "REPAIR" -> c;
+            default -> "MACHINE";
+        };
+    }
+
+    private static final java.util.Map<String, String> CATEGORY_LABELS = java.util.Map.of(
+            "MACHINE", "Máy móc", "ACCESSORY", "Phụ kiện", "PART", "Linh kiện", "REPAIR", "Dịch vụ sửa chữa");
+
+    private static final List<com.qkshop.tonkho.core.export.ExcelColumn<SalesOrder>> SALES_COLUMNS = List.of(
+            com.qkshop.tonkho.core.export.ExcelColumn.text("transactionId", "Mã đơn hàng", 18, SalesOrder::getTransactionId),
+            com.qkshop.tonkho.core.export.ExcelColumn.dateTime("saleDate", "Ngày bán / Giao", SalesOrder::getSaleDate),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("customerName", "Tên khách hàng", 24,
+                    o -> o.getCustomerName() != null ? o.getCustomerName() : "Khách vãng lai"),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("customerPhone", "Số điện thoại", 15, SalesOrder::getCustomerPhone),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("customerType", "Phân loại khách", 16, SalesOrder::getCustomerType),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("category", "Ngành hàng", 16, o -> CATEGORY_LABELS.get(categoryCode(o))),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("productName", "Tên sản phẩm / Dòng máy", 34,
+                    o -> o.getProductName() != null ? o.getProductName() : o.getModelName()),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("serialKeys", "Số Serial", 20, SalesOrder::getSerialKeys),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("configSummary", "Cấu hình chi tiết", 40, SalesOrder::getConfigSummary),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("warrantyPeriod", "Gói bảo hành", 14, SalesOrder::getWarrantyPeriod),
+            com.qkshop.tonkho.core.export.ExcelColumn.date("warrantyExpiry", "Hạn bảo hành", SalesOrder::getWarrantyExpiry),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("shipping", "Hình thức bán", 20, o -> Boolean.TRUE.equals(o.getIsShipping())
+                    ? "Đơn ship xa" + (Boolean.TRUE.equals(o.getIsDelivered()) ? " (Đã nhận)" : " (Chờ giao)")
+                    : "Tại cửa hàng"),
+            com.qkshop.tonkho.core.export.ExcelColumn.money("grossRevenue", "Đơn giá niêm yết (VNĐ)",
+                    o -> o.getGrossRevenue() != null ? o.getGrossRevenue() : java.math.BigDecimal.ZERO),
+            com.qkshop.tonkho.core.export.ExcelColumn.money("discount", "Chiết khấu (VNĐ)",
+                    o -> o.getDiscount() != null ? o.getDiscount() : java.math.BigDecimal.ZERO),
+            com.qkshop.tonkho.core.export.ExcelColumn.money("netRevenue", "Thực thu (VNĐ)",
+                    o -> o.getNetRevenue() != null ? o.getNetRevenue() : java.math.BigDecimal.ZERO),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("salesperson", "Nhân viên bán", 18, SalesOrder::getSalesperson),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("source", "Nguồn chốt", 16,
+                    o -> o.getNormalizedSource() != null ? o.getNormalizedSource() : o.getLastSource())
+    );
 }

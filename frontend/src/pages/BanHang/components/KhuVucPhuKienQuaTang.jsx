@@ -47,6 +47,7 @@ export default function KhuVucPhuKienQuaTang({
   applyDefaultGiftBundle,
   handleOpenGiftModal,
   handleSelectAccessory,
+  handleAddCustomAccessory,
   handleUpdateAccessory,
   handleRemoveDefaultGift,
   handleRemoveAccessory
@@ -359,6 +360,11 @@ export default function KhuVucPhuKienQuaTang({
                 key={item.sku}
                 className="d-inline-flex align-items-center bg-white border border-success-subtle rounded-pill px-2 py-0.5 shadow-none"
                 style={{ fontSize: '0.75rem' }}
+                title={
+                  Number(item.price) > 0
+                    ? `Quà tặng mặc định (Giá tham khảo: ${formatCurrency(item.price)}đ — bỏ quà không tự trừ tiền máy)`
+                    : 'Quà tặng mặc định (0đ)'
+                }
               >
                 <span className="fw-semibold text-dark me-1">{item.name}</span>
                 <span
@@ -367,15 +373,11 @@ export default function KhuVucPhuKienQuaTang({
                 >
                   x{item.quantity}
                 </span>
-                {Number(item.price) > 0 && (
-                  <span className="text-muted me-1" style={{ fontSize: '11px' }}>
-                    (-{formatCurrency(item.price)}đ)
-                  </span>
-                )}
                 <button
                   type="button"
                   className="btn btn-sm text-danger p-0 ms-0.5"
                   onClick={() => handleRemoveDefaultGift(item.sku)}
+                  title="Bỏ món quà này khỏi đơn (không tự trừ tiền máy)"
                 >
                   <X size={13} />
                 </button>
@@ -387,23 +389,51 @@ export default function KhuVucPhuKienQuaTang({
 
       {/* Tìm phụ kiện bán thêm */}
       <div className="position-relative mb-2">
-        <div className="input-group input-group-sm rounded-2 overflow-hidden border bg-light">
-          <span className="input-group-text bg-white border-0 text-muted ps-2 py-1">
-            <Search size={14} />
-          </span>
-          <input
-            type="text"
-            className="form-control border-0 px-2 py-1 shadow-none"
-            placeholder="Tìm thêm phụ kiện (chuột, sạc, balo...)"
-            value={accSearchTerm}
-            onChange={(e) => {
-              setAccSearchTerm(e.target.value);
-              setShowAccDropdown(true);
-            }}
-            onFocus={() => setShowAccDropdown(true)}
-            onBlur={() => setTimeout(() => setShowAccDropdown(false), 250)}
-            style={{ fontSize: '0.82rem' }}
-          />
+        <div className="d-flex gap-1.5">
+          <div className="input-group input-group-sm rounded-2 overflow-hidden border bg-light flex-grow-1">
+            <span className="input-group-text bg-white border-0 text-muted ps-2 py-1">
+              <Search size={14} />
+            </span>
+            <input
+              type="text"
+              className="form-control border-0 px-2 py-1 shadow-none"
+              placeholder="Tìm thêm phụ kiện trong kho hoặc gõ tên ngoài kho..."
+              value={accSearchTerm}
+              onChange={(e) => {
+                setAccSearchTerm(e.target.value);
+                setShowAccDropdown(true);
+              }}
+              onFocus={() => setShowAccDropdown(true)}
+              onBlur={() => setTimeout(() => setShowAccDropdown(false), 250)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && accSearchTerm.trim()) {
+                  e.preventDefault();
+                  const matches = availableAccessories.filter(
+                    (a) =>
+                      a.name.toLowerCase().includes(accSearchTerm.toLowerCase()) ||
+                      a.sku.toLowerCase().includes(accSearchTerm.toLowerCase())
+                  );
+                  if (matches.length === 1 && matches[0].quantity > 0) {
+                    handleSelectAccessory(matches[0]);
+                  } else if (matches.length === 0 && handleAddCustomAccessory) {
+                    handleAddCustomAccessory(accSearchTerm);
+                  }
+                }
+              }}
+              style={{ fontSize: '0.82rem' }}
+            />
+          </div>
+          {handleAddCustomAccessory && (
+            <button
+              type="button"
+              className="btn btn-sm bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-2 px-2 py-1 fw-semibold flex-shrink-0 d-inline-flex align-items-center gap-1"
+              style={{ fontSize: '0.74rem' }}
+              onClick={() => handleAddCustomAccessory(accSearchTerm)}
+              title="Thêm phụ kiện ngoài kho (không trừ tồn kho)"
+            >
+              <Plus size={13} /> Ngoài kho
+            </button>
+          )}
         </div>
         {showAccDropdown && (
           <ul
@@ -411,7 +441,7 @@ export default function KhuVucPhuKienQuaTang({
             style={{
               top: '100%',
               left: 0,
-              maxHeight: '200px',
+              maxHeight: '220px',
               overflowY: 'auto',
               zIndex: 1050,
               fontSize: '0.82rem'
@@ -429,6 +459,7 @@ export default function KhuVucPhuKienQuaTang({
                     type="button"
                     className="dropdown-item d-flex justify-content-between align-items-center py-1 px-2 rounded-2 mb-0.5"
                     disabled={acc.quantity <= 0}
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => handleSelectAccessory(acc)}
                   >
                     <div>
@@ -443,6 +474,29 @@ export default function KhuVucPhuKienQuaTang({
                   </button>
                 </li>
               ))}
+            {accSearchTerm.trim() && handleAddCustomAccessory && (
+              <li className="border-top mt-1 pt-1">
+                <button
+                  type="button"
+                  className="dropdown-item d-flex justify-content-between align-items-center py-1.5 px-2 rounded-2 bg-warning bg-opacity-10 text-dark text-start"
+                  style={{ whiteSpace: 'normal' }}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleAddCustomAccessory(accSearchTerm)}
+                >
+                  <div className="min-w-0 pe-2">
+                    <div className="fw-semibold text-primary">
+                      + Thêm phụ kiện ngoài kho: "{accSearchTerm.trim()}"
+                    </div>
+                    <small className="text-muted" style={{ fontSize: '11px' }}>
+                      Nhập thẳng vào hóa đơn, không trừ tồn kho
+                    </small>
+                  </div>
+                  <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-1.5 py-0.5 flex-shrink-0" style={{ fontSize: '10.5px' }}>
+                    Ngoài kho
+                  </span>
+                </button>
+              </li>
+            )}
           </ul>
         )}
       </div>
@@ -467,13 +521,36 @@ export default function KhuVucPhuKienQuaTang({
               </tr>
             </thead>
             <tbody>
-              {additionalItems.map((sa) => (
-                <tr key={sa.sku} className={sa.isGift ? 'bg-success bg-opacity-10' : ''}>
+              {additionalItems.map((sa) => {
+                const itemKey = sa.cartKey || sa.sku;
+                return (
+                <tr key={itemKey} className={sa.isGift ? 'bg-success bg-opacity-10' : (sa.isCustom ? 'bg-warning bg-opacity-10' : '')}>
                   <td className="ps-2.5 py-1">
-                    <div className="fw-bold text-dark">{sa.name}</div>
-                    <small className="text-muted font-monospace" style={{ fontSize: '10px' }}>
-                      {sa.sku}
-                    </small>
+                    {sa.isCustom ? (
+                      <div className="d-flex flex-column gap-0.5">
+                        <input
+                          type="text"
+                          className="form-control form-control-xs fw-bold bg-white py-0 px-1.5"
+                          placeholder="Nhập tên phụ kiện ngoài kho..."
+                          value={sa.name}
+                          autoFocus={!sa.name}
+                          onChange={(e) => handleUpdateAccessory(itemKey, 'name', e.target.value)}
+                          style={{ fontSize: '11.5px', height: '24px' }}
+                        />
+                        <div>
+                          <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style={{ fontSize: '9.5px' }}>
+                            Ngoài kho • Không trừ tồn
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="fw-bold text-dark">{sa.name}</div>
+                        <small className="text-muted font-monospace" style={{ fontSize: '10px' }}>
+                          {sa.sku}
+                        </small>
+                      </>
+                    )}
                   </td>
                   <td className="text-center py-1">
                     <div className="btn-group btn-group-xs rounded-pill border overflow-hidden" role="group">
@@ -483,7 +560,7 @@ export default function KhuVucPhuKienQuaTang({
                           sa.isGift ? 'btn-success fw-bold' : 'btn-light text-secondary'
                         }`}
                         style={{ fontSize: '10px', height: '20px' }}
-                        onClick={() => !sa.isGift && handleUpdateAccessory(sa.sku, 'toggleType')}
+                        onClick={() => !sa.isGift && handleUpdateAccessory(itemKey, 'toggleType')}
                       >
                         Quà
                       </button>
@@ -493,7 +570,7 @@ export default function KhuVucPhuKienQuaTang({
                           !sa.isGift ? 'btn-primary fw-bold' : 'btn-light text-secondary'
                         }`}
                         style={{ fontSize: '10px', height: '20px' }}
-                        onClick={() => sa.isGift && handleUpdateAccessory(sa.sku, 'toggleType')}
+                        onClick={() => sa.isGift && handleUpdateAccessory(itemKey, 'toggleType')}
                       >
                         Bán
                       </button>
@@ -507,7 +584,7 @@ export default function KhuVucPhuKienQuaTang({
                         type="text"
                         className="form-control form-control-xs text-end text-primary fw-bold ms-auto pos-input py-0 px-1"
                         value={formatCurrency(sa.price)}
-                        onChange={(e) => handleUpdateAccessory(sa.sku, 'price', e.target.value)}
+                        onChange={(e) => handleUpdateAccessory(itemKey, 'price', e.target.value)}
                         style={{ maxWidth: '85px', fontSize: '11px', height: '22px' }}
                       />
                     )}
@@ -517,7 +594,7 @@ export default function KhuVucPhuKienQuaTang({
                       <button
                         className="btn btn-outline-secondary bg-white py-0 px-1"
                         type="button"
-                        onClick={() => handleUpdateAccessory(sa.sku, 'qty', -1)}
+                        onClick={() => handleUpdateAccessory(itemKey, 'qty', -1)}
                       >
                         <Minus size={10} />
                       </button>
@@ -531,7 +608,7 @@ export default function KhuVucPhuKienQuaTang({
                       <button
                         className="btn btn-outline-secondary bg-white py-0 px-1"
                         type="button"
-                        onClick={() => handleUpdateAccessory(sa.sku, 'qty', 1)}
+                        onClick={() => handleUpdateAccessory(itemKey, 'qty', 1)}
                       >
                         <Plus size={10} />
                       </button>
@@ -548,13 +625,13 @@ export default function KhuVucPhuKienQuaTang({
                     <button
                       type="button"
                       className="btn btn-sm btn-light text-danger rounded-circle p-0.5 shadow-none"
-                      onClick={() => handleRemoveAccessory(sa.sku)}
+                      onClick={() => handleRemoveAccessory(itemKey)}
                     >
                       <Trash2 size={13} />
                     </button>
                   </td>
                 </tr>
-              ))}
+              )})}
             </tbody>
           </table>
         </div>

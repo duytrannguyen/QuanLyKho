@@ -440,7 +440,12 @@ public class CatalogService {
         if (key.length() > 300) key = key.substring(0, 300);
         Optional<VariantV2> existing = variantRepo.findByVariantKey(key);
         if (existing.isPresent()) {
-            return existing.get();
+            VariantV2 v = existing.get();
+            if (!Boolean.TRUE.equals(v.getActive())) {
+                v.setActive(true);
+                v = variantRepo.save(v);
+            }
+            return v;
         }
 
         // Khớp ngược biến thể cũ trong DB (kể cả khi DB cũ lưu thiếu tiền tố "Intel "/"AMD ", dư khoảng trắng hoặc khác ký hiệu ngoặc kép màn hình 14″ vs 14'')
@@ -494,7 +499,12 @@ public class CatalogService {
         if (key.length() > 300) key = key.substring(0, 300);
         Optional<SalesConfig> existing = configRepo.findByConfigKey(key);
         if (existing.isPresent()) {
-            return existing.get();
+            SalesConfig c = existing.get();
+            if (!Boolean.TRUE.equals(c.getActive())) {
+                c.setActive(true);
+                c = configRepo.save(c);
+            }
+            return c;
         }
 
         String safeRam = ram.trim();

@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../../contexts/NguCanhXacThuc';
 import logoQK from '../../assets/qkshop_logo.png';
 
 export default function TrangDangNhap() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
@@ -25,7 +27,7 @@ export default function TrangDangNhap() {
       await login({ username, password });
       navigate('/');
     } catch (err) {
-      setError(err?.message || 'Sai tên đăng nhập hoặc mật khẩu');
+      setError(err?.userMessage || err?.message || 'Sai tên đăng nhập hoặc mật khẩu');
     } finally {
       setLoading(false);
     }
@@ -52,27 +54,49 @@ export default function TrangDangNhap() {
           {error && <div className="alert alert-danger p-2 text-center small mb-0">{error}</div>}
 
           <div>
-            <label className="form-label fw-medium text-dark">Tên đăng nhập</label>
+            <label htmlFor="login-username" className="form-label fw-medium text-dark">Tên đăng nhập</label>
             <input
+              id="login-username"
               type="text"
               className="form-control bg-light"
               placeholder="Nhập tên đăng nhập"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
+              autoComplete="username"
               autoFocus
             />
           </div>
 
           <div>
-            <label className="form-label fw-medium text-dark">Mật khẩu</label>
-            <input
-              type="password"
-              className="form-control bg-light"
-              placeholder="Nhập mật khẩu"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
+            <label htmlFor="login-password" className="form-label fw-medium text-dark">Mật khẩu</label>
+            <div className="position-relative">
+              <input
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                className="form-control bg-light pe-5 login-password-input"
+                placeholder="Nhập mật khẩu"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                className="btn btn-link position-absolute top-50 end-0 translate-middle-y text-secondary d-flex align-items-center justify-content-center px-3 border-0 shadow-none text-decoration-none"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
           </div>
+
+          <style>{`
+            .login-password-input::-ms-reveal,
+            .login-password-input::-ms-clear {
+              display: none;
+            }
+          `}</style>
 
           <button
             type="submit"

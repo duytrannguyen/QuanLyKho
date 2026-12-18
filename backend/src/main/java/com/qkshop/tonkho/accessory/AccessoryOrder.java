@@ -58,7 +58,7 @@ public class AccessoryOrder {
 
     @Column(name = "is_delivered")
     @Builder.Default
-    private Boolean isDelivered = false;
+    private Boolean isDelivered = true;
 
     @Column(name = "delivery_date")
     private java.time.LocalDate deliveryDate;
@@ -81,6 +81,12 @@ public class AccessoryOrder {
     public void prePersist() {
         this.createdAt = LocalDateTime.now();
         this.updatedAt = LocalDateTime.now();
+        if (this.isShipping == null) {
+            this.isShipping = false;
+        }
+        if (this.isDelivered == null) {
+            this.isDelivered = !Boolean.TRUE.equals(this.isShipping);
+        }
     }
 
     @PreUpdate

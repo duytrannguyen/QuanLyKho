@@ -16,6 +16,18 @@ import DonChuaXacDinh from './DonChuaXacDinh';
 import ModalChinhSuaKhachHang from './ModalChinhSuaKhachHang';
 import PhanTrang from '../../components/common/PhanTrang';
 import BangLoading from '../../components/common/BangLoading';
+import ModalTuyChonXuatExcel from '../../components/common/ModalTuyChonXuatExcel';
+import { COT_KHACH_HANG } from '../../constants/cotXuatExcel';
+import { taiFileBlob, taoTenFileExcel } from '../../utils/taiFile';
+
+const LOAI_LOC_XUAT = [
+  { value: '', label: 'Tất cả khách hàng' },
+  { value: 'WARRANTY_EXPIRING', label: 'Sắp hết bảo hành' },
+  { value: 'CARE_DUE', label: 'Cần chăm sóc' },
+  { value: 'MAINTENANCE_DUE', label: 'Đến hạn bảo dưỡng' },
+  { value: 'APPOINTMENT_SET', label: 'Đang hẹn khách' },
+  { value: 'CARE_COMPLETED', label: 'Đã hoàn thành CSKH' },
+];
 
 const SORT_OPTIONS = [
   { value: 'lastOrderAt:desc', label: 'Mua gần đây nhất' },
@@ -78,37 +90,29 @@ export default function TrangKhachHang() {
   const [copiedPhoneId, setCopiedPhoneId] = useState(null);
   const requestSeq = useRef(0);
 
-  const handleExportExcel = async () => {
+  const [showExport, setShowExport] = useState(false);
+
+  const handleExportExcel = () => {
     if (!requirePermission('EXPORT_DATA', showToast, 'Xuất file Excel danh sách khách hàng CRM')) return;
+    setShowExport(true);
+  };
+
+  const handleConfirmExport = async ({ columns, filters, from, to, dateField }) => {
+    setExporting(true);
     try {
-      setExporting(true);
-      const [sortBy, sortDir] = sort.split(':');
+      const [sortBy, sortDir] = (filters.sort || sort).split(':');
       const res = await crmApi.exportExcel({
         keyword: debouncedKeyword,
-        filterType,
+        filterType: filters.filterType || '',
         sortBy,
         direction: sortDir,
+        from,
+        to,
+        dateField,
+        columns: columns || undefined,
       });
-      const url = window.URL.createObjectURL(new Blob([res]));
-      const link = document.createElement('a');
-      link.href = url;
-      const filterSuffix = filterType === 'WARRANTY_EXPIRING'
-        ? '_SapHetBaoHanh'
-        : (filterType === 'CARE_DUE' || filterType === 'MAINTENANCE_DUE')
-          ? '_CanChamSoc'
-          : filterType === 'APPOINTMENT_SET'
-            ? '_DangHenKhach'
-            : filterType === 'CARE_COMPLETED'
-              ? '_DaHoanThanh'
-              : '';
-      link.setAttribute('download', `Danh_Sach_Khach_Hang_CRM${filterSuffix}_${new Date().toISOString().slice(0, 10)}.xlsx`);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      taiFileBlob(res, taoTenFileExcel('Danh_Sach_Khach_Hang_CRM'));
       showToast('Xuất file Excel danh sách khách hàng thành công!', 'success');
-    } catch (err) {
-      console.error('Lỗi xuất Excel:', err);
-      showToast('Không thể xuất file Excel. Vui lòng thử lại sau.', 'error');
     } finally {
       setExporting(false);
     }
@@ -767,6 +771,27 @@ export default function TrangKhachHang() {
         @keyframes spin { 100% { transform: rotate(360deg); } }
         .shadow-xs { box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
       `}} />
+
+      <ModalTuyChonXuatExcel
+        isOpen={showExport}
+        onClose={() => setShowExport(false)}
+        title="Xuất Excel danh sách khách hàng"
+        storageKey="khachHangCrm"
+        columns={COT_KHACH_HANG}
+        filters={[
+          { name: 'filterType', label: 'Phân loại', options: LOAI_LOC_XUAT },
+          { name: 'sort', label: 'Sắp xếp', options: SORT_OPTIONS },
+        ]}
+        initialFilters={{ filterType, sort }}
+        dateConfig={{
+          fields: [
+            { value: 'LAST', label: 'Ngày mua gần nhất' },
+            { value: 'FIRST', label: 'Ngày mua đầu tiên' },
+          ],
+        }}
+        note={debouncedKeyword ? `Áp dụng từ khóa tìm kiếm hiện tại: "${debouncedKeyword}"` : undefined}
+        onExport={handleConfirmExport}
+      />
     </div>
   );
 }

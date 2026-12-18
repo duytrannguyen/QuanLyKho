@@ -246,6 +246,7 @@ class BundledChargerSaleTest {
         payload.put("customerPhone", "0966334455");
         payload.put("salesperson", "nv_ship");
         payload.put("warrantyPeriod", "BH phần cứng 12 tháng");
+        payload.put("saleDate", "2026-11-18");
         payload.put("finalPrice", "16000000");
         payload.put("isShipping", true);
         payload.put("isDelivered", false);

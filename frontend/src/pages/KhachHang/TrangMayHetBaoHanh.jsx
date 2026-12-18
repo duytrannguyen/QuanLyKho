@@ -15,6 +15,9 @@ import ModalTiepNhanSuaChuaMayHetBH from './components/ModalTiepNhanSuaChuaMayHe
 import ModalLichSuSuaChuaThietBi from './components/ModalLichSuSuaChuaThietBi';
 import PhanTrang from '../../components/common/PhanTrang';
 import BangLoading from '../../components/common/BangLoading';
+import ModalTuyChonXuatExcel from '../../components/common/ModalTuyChonXuatExcel';
+import { COT_MAY_HET_BAO_HANH } from '../../constants/cotXuatExcel';
+import { taiFileBlob, taoTenFileExcel } from '../../utils/taiFile';
 
 export default function TrangMayHetBaoHanh() {
   const navigate = useNavigate();
@@ -57,6 +60,7 @@ export default function TrangMayHetBaoHanh() {
   const [historyOrder, setHistoryOrder] = useState(null);
   const [copiedKey, setCopiedKey] = useState(null);
   const [exporting, setExporting] = useState(false);
+  const [showExport, setShowExport] = useState(false);
 
   // Debounce tìm kiếm
   useEffect(() => {
@@ -132,31 +136,26 @@ export default function TrangMayHetBaoHanh() {
   };
 
   // Xuất file Excel
-  const handleExportExcel = async () => {
+  const handleExportExcel = () => {
     if (!requirePermission('EXPORT_DATA', showToast, 'Xuất file Excel danh sách máy hết hạn bảo hành')) return;
+    setShowExport(true);
+  };
+
+  const handleConfirmExport = async ({ columns, filters, from, to, dateField }) => {
     setExporting(true);
     try {
       const res = await crmApi.exportExpiredWarrantyExcel({
         keyword: debouncedKeyword,
-        brand,
-        range,
-        repairFilter,
+        brand: filters.brand || '',
+        range: filters.range || '',
+        repairFilter: filters.repairFilter || '',
+        from,
+        to,
+        dateField,
+        columns: columns || undefined,
       });
-      const blob = new Blob([res], {
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      });
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', `May_Het_Han_Bao_Hanh_${new Date().toISOString().slice(0, 10)}.xlsx`);
-      document.body.appendChild(link);
-      link.click();
-      link.parentNode.removeChild(link);
-      window.URL.revokeObjectURL(url);
+      taiFileBlob(res, taoTenFileExcel('May_Het_Han_Bao_Hanh'));
       showToast('Đã xuất file Excel danh sách máy hết hạn bảo hành!', 'success');
-    } catch (err) {
-      console.error('Lỗi xuất file Excel:', err);
-      showToast(err?.userMessage || 'Không thể xuất file Excel. Vui lòng thử lại sau.', 'error');
     } finally {
       setExporting(false);
     }
@@ -874,6 +873,31 @@ export default function TrangMayHetBaoHanh() {
         />
       )}
 
+      <ModalTuyChonXuatExcel
+        isOpen={showExport}
+        onClose={() => setShowExport(false)}
+        title="Xuất Excel máy hết hạn bảo hành"
+        storageKey="mayHetBaoHanh"
+        columns={COT_MAY_HET_BAO_HANH}
+        filters={[
+          {
+            name: 'brand',
+            label: 'Hãng',
+            options: [{ value: '', label: 'Tất cả hãng' }, ...brands.map((b) => ({ value: b, label: b }))],
+          },
+          { name: 'range', label: 'Mốc quá hạn', options: RANGE_OPTIONS.map(({ value, label }) => ({ value, label })) },
+          { name: 'repairFilter', label: 'Lịch sử sửa chữa', options: REPAIR_FILTER_OPTIONS },
+        ]}
+        initialFilters={{ brand, range, repairFilter }}
+        dateConfig={{
+          fields: [
+            { value: 'SALE', label: 'Ngày mua' },
+            { value: 'EXPIRY', label: 'Ngày hết hạn BH' },
+          ],
+        }}
+        note={debouncedKeyword ? `Áp dụng từ khóa tìm kiếm hiện tại: "${debouncedKeyword}"` : undefined}
+        onExport={handleConfirmExport}
+      />
     </div>
   );
 }

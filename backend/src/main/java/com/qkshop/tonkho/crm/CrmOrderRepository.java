@@ -31,22 +31,30 @@ public interface CrmOrderRepository extends JpaRepository<SalesOrder, Long> {
 
     @Query("""
         SELECT
-            COALESCE(SUM(CASE WHEN (s.orderStatus IS NULL OR (
+            COALESCE(SUM(CASE WHEN (s.isShipping IS NULL OR s.isShipping = false OR s.isDelivered = true)
+                AND (s.orderStatus IS NULL OR (
                     LOWER(s.orderStatus) NOT LIKE '%hủy%' AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
-                    AND LOWER(s.orderStatus) NOT LIKE '%trả%' AND LOWER(s.orderStatus) NOT LIKE '%cancel%'))
+                    AND LOWER(s.orderStatus) NOT LIKE '%trả%' AND LOWER(s.orderStatus) NOT LIKE '%hoàn hàng%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%cancel%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%chờ%' AND LOWER(s.orderStatus) NOT LIKE '%đang%'))
                 AND (s.transactionId IS NULL OR s.transactionId NOT LIKE 'PK-KEM-%')
                 THEN 1 ELSE 0 END), 0) AS totalOrders,
-            COALESCE(SUM(CASE WHEN (s.orderStatus IS NULL OR (
+            COALESCE(SUM(CASE WHEN (s.isShipping IS NULL OR s.isShipping = false OR s.isDelivered = true)
+                AND (s.orderStatus IS NULL OR (
                     LOWER(s.orderStatus) NOT LIKE '%hủy%' AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
-                    AND LOWER(s.orderStatus) NOT LIKE '%trả%' AND LOWER(s.orderStatus) NOT LIKE '%cancel%'))
+                    AND LOWER(s.orderStatus) NOT LIKE '%trả%' AND LOWER(s.orderStatus) NOT LIKE '%hoàn hàng%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%cancel%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%chờ%' AND LOWER(s.orderStatus) NOT LIKE '%đang%'))
                 THEN s.netRevenue ELSE 0 END), 0) AS totalSpent,
             MIN(CASE WHEN (s.orderStatus IS NULL OR (
                     LOWER(s.orderStatus) NOT LIKE '%hủy%' AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
-                    AND LOWER(s.orderStatus) NOT LIKE '%trả%' AND LOWER(s.orderStatus) NOT LIKE '%cancel%'))
+                    AND LOWER(s.orderStatus) NOT LIKE '%trả%' AND LOWER(s.orderStatus) NOT LIKE '%hoàn hàng%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%cancel%'))
                 THEN s.saleDate ELSE NULL END) AS firstOrderAt,
             MAX(CASE WHEN (s.orderStatus IS NULL OR (
                     LOWER(s.orderStatus) NOT LIKE '%hủy%' AND LOWER(s.orderStatus) NOT LIKE '%huỷ%'
-                    AND LOWER(s.orderStatus) NOT LIKE '%trả%' AND LOWER(s.orderStatus) NOT LIKE '%cancel%'))
+                    AND LOWER(s.orderStatus) NOT LIKE '%trả%' AND LOWER(s.orderStatus) NOT LIKE '%hoàn hàng%'
+                    AND LOWER(s.orderStatus) NOT LIKE '%cancel%'))
                 THEN s.saleDate ELSE NULL END) AS lastOrderAt
         FROM SalesOrder s
         WHERE s.crmCustomerId = :customerId
@@ -93,6 +101,9 @@ public interface CrmOrderRepository extends JpaRepository<SalesOrder, Long> {
     @Query("SELECT DISTINCT s.crmCustomerId FROM SalesOrder s WHERE s.crmCustomerId IS NOT NULL")
     List<Long> findAllLinkedCustomerIds();
 
+    @Query(value = "SELECT crm_customer_id FROM sales_orders WHERE id = :orderId", nativeQuery = true)
+    Long findCustomerIdByOrderId(@Param("orderId") Long orderId);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = "UPDATE sales_orders SET crm_customer_id = :customerId WHERE id IN (:ids)", nativeQuery = true)
     int assignCustomer(@Param("customerId") Long customerId, @Param("ids") Collection<Long> ids);
@@ -100,6 +111,10 @@ public interface CrmOrderRepository extends JpaRepository<SalesOrder, Long> {
     @Modifying(flushAutomatically = true)
     @Query(value = "UPDATE sales_orders SET crm_customer_id = :customerId WHERE id = :orderId", nativeQuery = true)
     int assignCustomerWithoutClear(@Param("customerId") Long customerId, @Param("orderId") Long orderId);
+
+    @Modifying(flushAutomatically = true)
+    @Query(value = "UPDATE sales_orders SET crm_customer_id = NULL WHERE id = :orderId", nativeQuery = true)
+    int clearCustomerWithoutClear(@Param("orderId") Long orderId);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = "UPDATE sales_orders SET crm_customer_id = NULL WHERE id IN (:ids)", nativeQuery = true)

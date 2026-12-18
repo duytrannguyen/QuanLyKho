@@ -43,6 +43,24 @@ public class MachineController {
         return ResponseEntity.ok(ApiResponse.ok(machineService.searchHistory(query, brand, segment, status, page, size)));
     }
 
+    /** Xuất toàn bộ lịch sử mã máy khớp bộ lọc ra Excel, cho phép chọn cột và khoảng thời gian */
+    @GetMapping("/history/export-excel")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('EXPORT_DATA')")
+    public ResponseEntity<org.springframework.core.io.Resource> exportHistoryExcel(
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) String brand,
+            @RequestParam(required = false) String segment,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate from,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate to,
+            @RequestParam(defaultValue = "CLOSED") String dateField,
+            @RequestParam(required = false) String columns,
+            @RequestParam(defaultValue = "Lich_Su_Ma_May") String fileName) {
+        String safeName = fileName.replaceAll("[^A-Za-z0-9_-]", "_");
+        return com.qkshop.tonkho.core.export.ExcelExportHelper.toResponse(
+                machineService.exportHistoryExcel(query, brand, segment, status, from, to, dateField, columns), safeName);
+    }
+
     /** Nhập đơn 1 máy */
     @PostMapping
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('IMPORT_MACHINE')")

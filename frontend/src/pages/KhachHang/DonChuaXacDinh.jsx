@@ -198,6 +198,13 @@ export default function DonChuaXacDinh({ canManage, onChanged }) {
               </button>
               <button
                 type="button"
+                className={`btn btn-sm rounded-pill px-3 py-1 fw-medium ${categoryFilter === 'PART' ? 'btn-primary' : 'btn-light border text-secondary'}`}
+                onClick={() => setCategoryFilter('PART')}
+              >
+                Linh kiện
+              </button>
+              <button
+                type="button"
                 className={`btn btn-sm rounded-pill px-3 py-1 fw-medium ${categoryFilter === 'REPAIR' ? 'btn-primary' : 'btn-light border text-secondary'}`}
                 onClick={() => setCategoryFilter('REPAIR')}
               >

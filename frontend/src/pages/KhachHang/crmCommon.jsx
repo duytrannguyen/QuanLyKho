@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  Monitor, Headphones, Wrench, Calendar, CheckCheck,
+  Monitor, Headphones, Wrench, Cpu, Truck, Calendar, CheckCheck,
   RotateCcw, AlertCircle, Clock, XCircle, Crown, Star, UserCheck
 } from 'lucide-react';
 import { formatDate } from '../../utils/dinh_dang';
@@ -8,6 +8,7 @@ import { formatDate } from '../../utils/dinh_dang';
 export const CATEGORY_META = {
   MACHINE: { label: 'Máy móc', icon: Monitor, className: 'bg-primary text-white' },
   ACCESSORY: { label: 'Phụ kiện', icon: Headphones, className: 'bg-info text-dark' },
+  PART: { label: 'Linh kiện', icon: Cpu, className: 'bg-success text-white' },
   REPAIR: { label: 'Sửa chữa', icon: Wrench, className: 'bg-warning text-dark' },
 };
 
@@ -15,12 +16,13 @@ export const CATEGORY_FILTERS = [
   { value: '', label: 'Tất cả hóa đơn' },
   { value: 'MACHINE', label: 'Máy móc' },
   { value: 'ACCESSORY', label: 'Phụ kiện' },
+  { value: 'PART', label: 'Linh kiện' },
   { value: 'REPAIR', label: 'Dịch vụ sửa chữa' },
 ];
 
 export const isCancelledOrReturned = (status) => {
   const s = (status || '').toLowerCase();
-  return s.includes('hủy') || s.includes('huỷ') || s.includes('trả') || s.includes('cancel');
+  return s.includes('hủy') || s.includes('huỷ') || s.includes('trả') || s.includes('hoàn hàng') || s.includes('cancel');
 };
 
 export const OrderStatusBadge = ({ status }) => {
@@ -54,6 +56,21 @@ export const CategoryBadge = ({ category }) => {
 export const OrderCareStatusBadge = ({ order }) => {
   if (!order) return null;
 
+  // Đơn đã hủy / trả hàng
+  if (isCancelledOrReturned(order.orderStatus)) {
+    return (
+      <div className="d-flex flex-column align-items-center gap-1">
+        <span className="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle rounded-pill px-2 py-1 d-inline-flex align-items-center gap-1 fw-bold">
+          <XCircle size={12} />
+          <span>Đã hoàn / Hủy đơn</span>
+        </span>
+        <span className="small text-muted" style={{ fontSize: '0.70rem' }}>
+          Không tính mốc CSKH
+        </span>
+      </div>
+    );
+  }
+
   // Máy đã bán lại cho shop hoặc thu lại -> Bảo hành vô hiệu & chấm dứt nhắc CSKH
   if (order.isWarrantyVoided || order.careStatus === 'DA_BAN_LAI' || order.careStatus === 'VOIDED') {
     return (
@@ -69,9 +86,28 @@ export const OrderCareStatusBadge = ({ order }) => {
     );
   }
 
+  // Đơn đang chờ giao ship hoặc đang tiếp nhận/sửa chữa -> chưa tính mốc CSKH
+  const statusLower = (order.orderStatus || '').toLowerCase();
+  const isPendingShipping = Boolean(order.isShipping) && !Boolean(order.isDelivered);
+  const isInProgressOrder = isPendingShipping || statusLower.includes('chờ') || statusLower.includes('đang');
+  if (isInProgressOrder) {
+    return (
+      <div className="d-flex flex-column align-items-center gap-1">
+        <span className="badge bg-warning bg-opacity-15 text-warning-emphasis border border-warning-subtle rounded-pill px-2 py-1 d-inline-flex align-items-center gap-1 fw-semibold">
+          {isPendingShipping ? <Truck size={12} /> : <Clock size={12} />}
+          <span>{isPendingShipping ? 'Đang vận chuyển' : 'Đang xử lý'}</span>
+        </span>
+        <span className="small text-muted" style={{ fontSize: '0.70rem' }}>
+          Tính CSKH sau khi hoàn tất
+        </span>
+      </div>
+    );
+  }
+
   const isMachine = (order.orderCategory || 'MACHINE').toUpperCase() === 'MACHINE';
   const today = new Date();
   today.setHours(0, 0, 0, 0);
+  const effectiveBaseDateRaw = (order.isShipping && order.deliveryDate) ? order.deliveryDate : order.saleDate;
 
   if (isMachine) {
     // Đơn máy móc: Vệ sinh định kỳ
@@ -113,11 +149,15 @@ export const OrderCareStatusBadge = ({ order }) => {
       );
     }
 
-    // Chưa vệ sinh lần nào: tính từ saleDate
-    if (order.saleDate) {
-      const sale = new Date(order.saleDate);
+    // Chưa vệ sinh lần nào: tính từ ngày nhận hàng (nếu là đơn ship) hoặc saleDate
+    if (effectiveBaseDateRaw) {
+      const sale = new Date(effectiveBaseDateRaw);
       sale.setHours(0, 0, 0, 0);
-      const isOffice = (order.segment || '').toLowerCase().includes('văn phòng') || (order.segment || '').toLowerCase().includes('van phong');
+      const segLower = (order.segment || '').toLowerCase();
+      const isOffice =
+        segLower.includes('văn phòng') ||
+        segLower.includes('van phong') ||
+        segLower.includes('office');
       const monthsThreshold = isOffice ? 12 : 6;
       
       const due = new Date(sale);
@@ -188,9 +228,9 @@ export const OrderCareStatusBadge = ({ order }) => {
       );
     }
 
-    // Chưa chăm sóc: kiểm tra ngày mua có trong khoảng 7-14 ngày không
-    if (order.saleDate) {
-      const sale = new Date(order.saleDate);
+    // Chưa chăm sóc: kiểm tra ngày nhận hàng/ngày mua có trong khoảng 7-14 ngày không
+    if (effectiveBaseDateRaw) {
+      const sale = new Date(effectiveBaseDateRaw);
       sale.setHours(0, 0, 0, 0);
       const passedDays = Math.floor((today - sale) / (1000 * 60 * 60 * 24));
 

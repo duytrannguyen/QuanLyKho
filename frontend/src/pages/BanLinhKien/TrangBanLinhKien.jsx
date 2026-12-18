@@ -106,25 +106,27 @@ export default function TrangBanLinhKien() {
   const handleAddPart = (part) => {
     if (!part || (part.quantity || 0) <= 0) return;
     setCartItems((prev) => {
-      const existing = prev.find((it) => it.sku === part.sku);
+      const existing = prev.find((it) => !it.isCustom && it.sku === part.sku);
       if (existing) {
         if (existing.quantity + 1 > part.quantity) {
           showToast(`Số lượng không được vượt quá tồn kho hiện có (${part.quantity})`, 'warning');
           return prev;
         }
         return prev.map((it) =>
-          it.sku === part.sku ? { ...it, quantity: it.quantity + 1 } : it
+          !it.isCustom && it.sku === part.sku ? { ...it, quantity: it.quantity + 1 } : it
         );
       }
       const defaultMonths = Number(part.warrantyMonths) || 0;
       return [
         ...prev,
         {
+          cartKey: part.sku,
           partId: part.id,
           sku: part.sku,
           name: part.name,
           category: part.category,
           maxStock: part.quantity,
+          isCustom: false,
           quantity: 1,
           retailPrice: Number(part.retailPrice) || 0,
           upgradePrice: Number(part.upgradePrice) || 0,
@@ -139,24 +141,52 @@ export default function TrangBanLinhKien() {
     });
   };
 
-  const handleUpdateItem = (sku, patch) => {
+  const handleAddCustomPart = (rawName = '', defaultCat = 'KHAC') => {
+    const cleanName = String(rawName || '').trim();
+    const cat = defaultCat && defaultCat !== 'ALL' ? defaultCat : 'KHAC';
+    const customKey = `CUSTOM-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setCartItems((prev) => [
+      ...prev,
+      {
+        cartKey: customKey,
+        partId: null,
+        sku: 'NGOAI-KHO',
+        name: cleanName,
+        category: cat,
+        maxStock: null,
+        isCustom: true,
+        quantity: 1,
+        retailPrice: 0,
+        upgradePrice: 0,
+        unitPrice: 0,
+        priceTier: 'CUSTOM',
+        warrantyValue: 0,
+        warrantyUnit: 'THANG',
+        serialNumber: '',
+        note: '',
+      },
+    ]);
+    setSearchTerm('');
+  };
+
+  const handleUpdateItem = (itemKey, patch) => {
     setCartItems((prev) =>
-      prev.map((it) => (it.sku === sku ? { ...it, ...patch } : it))
+      prev.map((it) => ((it.cartKey || it.sku) === itemKey ? { ...it, ...patch } : it))
     );
   };
 
-  const handleChangePriceTier = (sku, tier) => {
+  const handleChangePriceTier = (itemKey, tier) => {
     setCartItems((prev) =>
       prev.map((it) => {
-        if (it.sku !== sku) return it;
+        if ((it.cartKey || it.sku) !== itemKey) return it;
         const newPrice = tier === 'UPGRADE' ? it.upgradePrice : it.retailPrice;
         return { ...it, priceTier: tier, unitPrice: newPrice };
       })
     );
   };
 
-  const handleRemoveItem = (sku) => {
-    setCartItems((prev) => prev.filter((it) => it.sku !== sku));
+  const handleRemoveItem = (itemKey) => {
+    setCartItems((prev) => prev.filter((it) => (it.cartKey || it.sku) !== itemKey));
   };
 
   // Tính toán tổng tiền
@@ -190,7 +220,12 @@ export default function TrangBanLinhKien() {
 
   const handleSubmitOrder = async () => {
     if (cartItems.length === 0) {
-      showToast('Vui lòng chọn ít nhất 1 linh kiện để bán', 'danger');
+      showToast('Vui lòng chọn hoặc nhập ít nhất 1 linh kiện để bán', 'danger');
+      return;
+    }
+    const emptyCustomItem = cartItems.find((it) => it.isCustom && !(it.name || '').trim());
+    if (emptyCustomItem) {
+      showToast('Vui lòng nhập đầy đủ tên cho linh kiện ngoài kho', 'danger');
       return;
     }
     if (!customerName.trim() || !customerPhone.trim()) {
@@ -244,7 +279,10 @@ export default function TrangBanLinhKien() {
             }
           }
           return {
-            sku: it.sku,
+            sku: it.isCustom ? 'NGOAI-KHO' : it.sku,
+            isCustom: !!it.isCustom,
+            name: (it.name || '').trim(),
+            category: it.category || 'KHAC',
             quantity: it.quantity,
             unitPrice: it.unitPrice,
             priceTier: it.priceTier,
@@ -338,6 +376,7 @@ export default function TrangBanLinhKien() {
               setSelectedCategory={setSelectedCategory}
               isLoadingParts={isLoadingParts}
               onAddPart={handleAddPart}
+              onAddCustomPart={handleAddCustomPart}
             />
           </div>
 

@@ -33,7 +33,7 @@ export default function ModalCaiDatQuaTang({
           </div>
           <div className="modal-body p-4 bg-light" style={{ fontSize: '0.9rem' }}>
             <p className="text-muted small mb-3">
-              Cấu hình các món quà tự động gắn kèm khi bán máy. Khi bớt quà, hệ thống sẽ lấy đơn giá quy đổi để trừ trực tiếp vào tiền máy.
+              Cấu hình các món quà tự động gắn kèm khi bán máy (0đ trên hóa đơn). Khi bỏ bớt quà tại quầy, hệ thống sẽ <strong>không tự trừ tiền vào giá máy</strong> — người bán tự điều chỉnh giảm giá thủ công nếu cần.
             </p>
 
             <div className="mb-3">
@@ -107,7 +107,7 @@ export default function ModalCaiDatQuaTang({
                         Số lượng
                       </th>
                       <th style={{ width: '150px' }} className="text-end py-2">
-                        Giá trị trừ máy
+                        Đơn giá tham khảo
                       </th>
                       <th style={{ width: '50px' }} className="text-center pe-3 py-2">
                         Xóa

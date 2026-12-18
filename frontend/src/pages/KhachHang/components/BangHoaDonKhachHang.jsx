@@ -3,7 +3,7 @@ import {
   ShoppingBag, ShieldCheck, Clock, XCircle, AlertCircle, Calendar,
   Copy, Check, Package, ShieldAlert, MessageSquare, Eye, Lock
 } from 'lucide-react';
-import { dinhDangTien, formatDate } from '../../../utils/dinh_dang';
+import { dinhDangTien, formatDate, getCleanWarrantyType } from '../../../utils/dinh_dang';
 import {
   CATEGORY_FILTERS,
   isCancelledOrReturned,
@@ -11,6 +11,21 @@ import {
   OrderStatusBadge,
   OrderCareStatusBadge
 } from '../crmCommon';
+
+const isNoWarrantyText = (wp) => {
+  const s = (wp || '').trim().toLowerCase();
+  if (!s) return true;
+  return (
+    s.includes('không bh') ||
+    s.includes('không bảo hành') ||
+    s.includes('khong bh') ||
+    s.includes('từ chối') ||
+    s === '0' ||
+    s === '0 tháng' ||
+    s === '0 ngày' ||
+    s === 'none'
+  );
+};
 
 export default function BangHoaDonKhachHang({
   orders,
@@ -259,33 +274,77 @@ export default function BangHoaDonKhachHang({
                   {/* Bảo hành & CSKH */}
                   <td className="text-center text-nowrap">
                     <div className="d-flex flex-column align-items-center gap-1">
-                      {o.isWarrantyVoided || o.careStatus === 'DA_BAN_LAI' || o.careStatus === 'VOIDED' ? (
-                        <span className="badge bg-dark bg-opacity-10 text-dark border border-dark border-opacity-25 py-0.5 px-2 d-inline-flex align-items-center gap-1" style={{ fontSize: '0.7rem' }}>
-                          <XCircle size={11} className="text-secondary" />
-                          <span>Đã thu lại (Vô hiệu)</span>
-                        </span>
-                      ) : (o.warrantyPeriod || o.warrantyExpiry ? (
-                        <div className="d-flex flex-column align-items-center gap-0.5">
-                          {countdown?.active ? (
-                            <span className="badge bg-success bg-opacity-10 text-success border border-success-subtle py-0.5 px-2 d-inline-flex align-items-center gap-1" style={{ fontSize: '0.7rem' }}>
-                              <ShieldCheck size={11} className="text-success" />
-                              <span>Còn BH ({countdown.text})</span>
-                            </span>
-                          ) : (
+                      {(() => {
+                        const statusLower = (o.orderStatus || '').toLowerCase();
+                        const isPendingShip = Boolean(o.isShipping) && !Boolean(o.isDelivered);
+                        const isInProgress = statusLower.includes('chờ') || statusLower.includes('đang');
+
+                        if (cancelled) {
+                          return (
                             <span className="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle py-0.5 px-2 d-inline-flex align-items-center gap-1" style={{ fontSize: '0.7rem' }}>
-                              <ShieldAlert size={11} className="text-danger" />
-                              <span>Đã hết hạn BH</span>
+                              <XCircle size={11} />
+                              <span>Đã hủy BH</span>
                             </span>
-                          )}
-                          {o.warrantyExpiry && (
-                            <small className={`fw-medium ${countdown?.active ? 'text-muted' : 'text-danger'}`} style={{ fontSize: '0.68rem' }}>
-                              {countdown?.active ? 'Hạn:' : 'Đã hết:'} {formatDate(o.warrantyExpiry)} {!countdown?.active && `(${countdown.text})`}
-                            </small>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="text-muted" style={{ fontSize: '0.7rem' }}>— Không BH —</span>
-                      ))}
+                          );
+                        }
+
+                        if (o.isWarrantyVoided || o.careStatus === 'DA_BAN_LAI' || o.careStatus === 'VOIDED') {
+                          return (
+                            <span className="badge bg-dark bg-opacity-10 text-dark border border-dark border-opacity-25 py-0.5 px-2 d-inline-flex align-items-center gap-1" style={{ fontSize: '0.7rem' }}>
+                              <XCircle size={11} className="text-secondary" />
+                              <span>Đã thu lại (Vô hiệu)</span>
+                            </span>
+                          );
+                        }
+
+                        if (o.warrantyExpiry && countdown) {
+                          return (
+                            <div className="d-flex flex-column align-items-center gap-0.5">
+                              {countdown.active ? (
+                                <span className="badge bg-success bg-opacity-10 text-success border border-success-subtle py-0.5 px-2 d-inline-flex align-items-center gap-1" style={{ fontSize: '0.7rem' }}>
+                                  <ShieldCheck size={11} className="text-success" />
+                                  <span>Còn BH ({countdown.text})</span>
+                                </span>
+                              ) : (
+                                <span className="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle py-0.5 px-2 d-inline-flex align-items-center gap-1" style={{ fontSize: '0.7rem' }}>
+                                  <ShieldAlert size={11} className="text-danger" />
+                                  <span>Đã hết hạn BH</span>
+                                </span>
+                              )}
+                              <small className={`fw-medium ${countdown.active ? 'text-muted' : 'text-danger'}`} style={{ fontSize: '0.68rem' }}>
+                                {countdown.active ? 'Hạn:' : 'Đã hết:'} {formatDate(o.warrantyExpiry)} {!countdown.active && `(${countdown.text})`}
+                              </small>
+                            </div>
+                          );
+                        }
+
+                        if (isPendingShip || isInProgress) {
+                          const hasPkg = o.warrantyPeriod && !isNoWarrantyText(o.warrantyPeriod);
+                          return (
+                            <div className="d-flex flex-column align-items-center gap-0.5">
+                              <span className="badge bg-info bg-opacity-10 text-info-emphasis border border-info-subtle py-0.5 px-2 d-inline-flex align-items-center gap-1" style={{ fontSize: '0.7rem' }}>
+                                <Clock size={11} />
+                                <span>Chờ kích hoạt BH</span>
+                              </span>
+                              {hasPkg && (
+                                <small className="text-muted fw-medium" style={{ fontSize: '0.68rem' }}>
+                                  Gói: {getCleanWarrantyType(o.warrantyPeriod)}
+                                </small>
+                              )}
+                            </div>
+                          );
+                        }
+
+                        if (!o.warrantyPeriod || isNoWarrantyText(o.warrantyPeriod)) {
+                          return <span className="text-muted" style={{ fontSize: '0.7rem' }}>— Không BH —</span>;
+                        }
+
+                        return (
+                          <span className="badge bg-secondary bg-opacity-10 text-dark border py-0.5 px-2" style={{ fontSize: '0.7rem' }}>
+                            {getCleanWarrantyType(o.warrantyPeriod)}
+                          </span>
+                        );
+                      })()}
 
                       {/* Tiến trình CSKH */}
                       <OrderCareStatusBadge order={o} />

@@ -170,18 +170,42 @@ public final class CrmDtos {
             if (accompanyingOrder != null && accompanyingOrder.netRevenue() != null) {
                 combined = combined.add(accompanyingOrder.netRevenue());
             }
-            boolean shipping = Boolean.TRUE.equals(s.getIsShipping())
-                    || (enrichment != null && Boolean.TRUE.equals(enrichment.isShipping()));
-            boolean delivered = Boolean.TRUE.equals(s.getIsDelivered())
-                    || (enrichment != null && Boolean.TRUE.equals(enrichment.isDelivered()));
-            LocalDate deliveryDate = s.getDeliveryDate() != null
-                    ? s.getDeliveryDate()
-                    : (enrichment != null ? enrichment.deliveryDate() : null);
-            String carrier = firstNonBlank(s.getShippingCarrier(), enrichment != null ? enrichment.shippingCarrier() : null);
-            String tracking = firstNonBlank(s.getTrackingCode(), enrichment != null ? enrichment.trackingCode() : null);
-            String address = firstNonBlank(s.getShippingAddress(), enrichment != null ? enrichment.shippingAddress() : null);
-            BigDecimal deposit = firstPositiveOrNonNull(s.getDepositAmount(), enrichment != null ? enrichment.depositAmount() : null);
-            BigDecimal cod = firstPositiveOrNonNull(s.getCodAmount(), enrichment != null ? enrichment.codAmount() : null);
+            boolean shipping = s.getIsShipping() != null
+                    ? Boolean.TRUE.equals(s.getIsShipping())
+                    : (enrichment != null && Boolean.TRUE.equals(enrichment.isShipping()));
+            boolean delivered;
+            LocalDate deliveryDate;
+            String carrier;
+            String tracking;
+            String address;
+            BigDecimal deposit;
+            BigDecimal cod;
+
+            if (shipping) {
+                delivered = s.getIsDelivered() != null
+                        ? Boolean.TRUE.equals(s.getIsDelivered())
+                        : (enrichment != null && Boolean.TRUE.equals(enrichment.isDelivered()));
+                deliveryDate = delivered
+                        ? (s.getDeliveryDate() != null ? s.getDeliveryDate() : (enrichment != null ? enrichment.deliveryDate() : null))
+                        : null;
+                carrier = firstNonBlank(s.getShippingCarrier(), enrichment != null ? enrichment.shippingCarrier() : null);
+                tracking = firstNonBlank(s.getTrackingCode(), enrichment != null ? enrichment.trackingCode() : null);
+                address = firstNonBlank(s.getShippingAddress(), enrichment != null ? enrichment.shippingAddress() : null);
+                deposit = s.getDepositAmount() != null
+                        ? s.getDepositAmount()
+                        : (enrichment != null && enrichment.depositAmount() != null ? enrichment.depositAmount() : BigDecimal.ZERO);
+                cod = s.getCodAmount() != null
+                        ? s.getCodAmount()
+                        : (enrichment != null && enrichment.codAmount() != null ? enrichment.codAmount() : BigDecimal.ZERO);
+            } else {
+                delivered = s.getIsDelivered() != null ? Boolean.TRUE.equals(s.getIsDelivered()) : true;
+                deliveryDate = s.getDeliveryDate();
+                carrier = null;
+                tracking = null;
+                address = null;
+                deposit = BigDecimal.ZERO;
+                cod = BigDecimal.ZERO;
+            }
             String resolvedSalesperson = firstNonBlank(s.getSalesperson(), enrichment != null ? enrichment.fallbackSalesperson() : null);
             String resolvedChargerName = firstNonBlank(s.getChargerName(), enrichment != null ? enrichment.chargerName() : null);
             String resolvedChargerSku = firstNonBlank(s.getChargerSku(), enrichment != null ? enrichment.chargerSku() : null);

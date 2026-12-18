@@ -12,6 +12,7 @@ import { useAuth } from '../../contexts/NguCanhXacThuc';
 import { useToast } from '../../contexts/notification/NguCanhThongBao';
 import { dinhDangTien, formatDate, getCleanWarrantyType, getIntakeWarrantyMeta, INTAKE_WARRANTY_TYPES } from '../../utils/dinh_dang';
 import { CategoryBadge, OrderStatusBadge } from './HoaDonKhachHang';
+import { isCancelledOrReturned } from './crmCommon';
 import logoQK from '../../assets/qkshop_logo.png';
 
 export default function ModalChiTietHoaDonCRM({ order, onClose, onReceiveRepair }) {
@@ -60,8 +61,26 @@ export default function ModalChiTietHoaDonCRM({ order, onClose, onReceiveRepair 
 
   // Tính trạng thái hạn bảo hành
   const getWarrantyInfo = () => {
+    if (order.isWarrantyVoided || isCancelledOrReturned(order.orderStatus)) {
+      return {
+        status: 'VOIDED',
+        label: 'Đã hủy bảo hành (Đã thu hồi / Hoàn trả)',
+        className: 'bg-danger bg-opacity-10 text-danger border-danger-subtle'
+      };
+    }
+    if (order.isShipping && !order.isDelivered && !order.warrantyExpiry) {
+      return {
+        status: 'PENDING_DELIVERY',
+        label: 'Chờ khách nhận hàng (Kích hoạt khi giao thành công)',
+        className: 'bg-warning bg-opacity-15 text-warning-emphasis border-warning'
+      };
+    }
     if (!order.warrantyExpiry) {
-      return { status: 'UNKNOWN', label: order.warrantyPeriod || 'Chưa thiết lập', className: 'bg-secondary bg-opacity-10 text-secondary border-secondary-subtle' };
+      return {
+        status: 'UNKNOWN',
+        label: order.warrantyPeriod || 'Chưa thiết lập',
+        className: 'bg-secondary bg-opacity-10 text-secondary border-secondary-subtle'
+      };
     }
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -313,7 +332,7 @@ export default function ModalChiTietHoaDonCRM({ order, onClose, onReceiveRepair 
             <h4>Quy định bảo hành tại QKShop:</h4>
             <p>1. Sản phẩm còn nguyên tem bảo hành, số Serial/IMEI phải trùng khớp với hóa đơn trên hệ thống.</p>
             <p>2. Không bảo hành các trường hợp máy bị rơi vỡ, cấn móp, vào nước, cháy nổ nguồn điện hoặc có dấu hiệu tự ý can thiệp phần cứng.</p>
-            <p>3. Thời hạn bảo hành: <strong>${getCleanWarrantyType(order.warrantyPeriod) || 'Theo quy định'}</strong> (Từ ngày <strong>${formatDate(order.saleDate)}</strong> ${order.warrantyExpiry ? `đến ngày <strong>${formatDate(order.warrantyExpiry)}</strong>` : ''}).</p>
+            <p>3. Thời hạn bảo hành: <strong>${getCleanWarrantyType(order.warrantyPeriod) || 'Theo quy định'}</strong> (Từ ngày <strong>${formatDate((order.isShipping && order.isDelivered && order.deliveryDate) ? order.deliveryDate : order.saleDate)}</strong> ${order.warrantyExpiry ? `đến ngày <strong>${formatDate(order.warrantyExpiry)}</strong>` : ''}).</p>
           </div>
         </div>
 
@@ -558,14 +577,16 @@ export default function ModalChiTietHoaDonCRM({ order, onClose, onReceiveRepair 
                       <div className="d-flex justify-content-between align-items-center pb-2 border-bottom">
                         <span className="text-muted small">Ngày hết hạn:</span>
                         <span className="fw-bold text-dark">
-                          {order.warrantyExpiry ? formatDate(order.warrantyExpiry) : '—'}
+                          {order.warrantyExpiry
+                            ? formatDate(order.warrantyExpiry)
+                            : (order.isShipping && !order.isDelivered && !order.isWarrantyVoided ? 'Chờ nhận hàng' : '—')}
                         </span>
                       </div>
 
-                      {order.warrantyExpiry && (
-                        <div className="d-flex justify-content-between align-items-center pt-1">
+                      {(order.warrantyExpiry || warrantyStatus.status === 'VOIDED' || warrantyStatus.status === 'PENDING_DELIVERY') && (
+                        <div className="d-flex justify-content-between align-items-center pt-1 gap-2">
                           <span className="text-muted small">Tình trạng:</span>
-                          <span className={`badge rounded-pill border px-3 py-2 fw-medium ${warrantyStatus.className}`}>
+                          <span className={`badge rounded-pill border px-3 py-2 fw-medium text-wrap text-end ${warrantyStatus.className}`}>
                             {warrantyStatus.label}
                           </span>
                         </div>

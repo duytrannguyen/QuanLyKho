@@ -66,6 +66,9 @@ public class PriceListController {
         List<PlatformPriceListDTO> result = new ArrayList<>();
         for (Platform platform : platforms) {
             List<PriceListItemDTO> items = itemsByPlatformId.getOrDefault(platform.getPlatformId(), Collections.emptyList());
+            if (items.isEmpty()) {
+                continue;
+            }
 
             Set<String> configSummaries = new LinkedHashSet<>();
             List<PriceListItemDTO> validItems = new ArrayList<>();
@@ -244,21 +247,25 @@ public class PriceListController {
                 .filter(ai -> ai.getConfig() != null && CycleState.READY.equals(ai.getState()))
                 .collect(Collectors.groupingBy(ai -> ai.getConfig().getConfigId(), Collectors.counting()));
 
-        // Đếm tổng máy (mọi trạng thái) theo configId
+        // Đếm tổng máy còn tồn trên hệ thống (không tính máy đã đóng/đã bán CLOSED) theo configId
         Map<String, Long> totalCountByConfigId = inventories.stream()
-                .filter(ai -> ai.getConfig() != null)
+                .filter(ai -> ai.getConfig() != null && !CycleState.CLOSED.equals(ai.getState()))
                 .collect(Collectors.groupingBy(ai -> ai.getConfig().getConfigId(), Collectors.counting()));
 
         for (VariantV2 variant : variants) {
             List<SalesConfig> configs = configsByVariantId.getOrDefault(variant.getVariantId(), Collections.emptyList());
             for (SalesConfig config : configs) {
+                long totalCount = totalCountByConfigId.getOrDefault(config.getConfigId(), 0L);
+                if (totalCount <= 0) {
+                    continue;
+                }
+
                 BigDecimal price = latestPriceByConfigId.get(config.getConfigId());
                 if (price == null || price.compareTo(BigDecimal.ZERO) == 0) {
                     price = config.getDefaultSalePrice();
                 }
 
                 long readyCount = readyCountByConfigId.getOrDefault(config.getConfigId(), 0L);
-                long totalCount = totalCountByConfigId.getOrDefault(config.getConfigId(), 0L);
 
                 PriceListItemDTO dto = PriceListItemDTO.builder()
                         .configId(config.getConfigId())
@@ -287,7 +294,9 @@ public class PriceListController {
                 .collect(Collectors.toSet());
 
         inventories.stream()
-                .filter(ai -> ai.getConfig() != null && !handledConfigIds.contains(ai.getConfig().getConfigId()))
+                .filter(ai -> ai.getConfig() != null
+                        && !CycleState.CLOSED.equals(ai.getState())
+                        && !handledConfigIds.contains(ai.getConfig().getConfigId()))
                 .collect(Collectors.toMap(
                         ai -> ai.getConfig().getConfigId(),
                         ai -> ai,
@@ -295,9 +304,12 @@ public class PriceListController {
                 ))
                 .values()
                 .forEach(ai -> {
+                    long totalCount = totalCountByConfigId.getOrDefault(ai.getConfig().getConfigId(), 0L);
+                    if (totalCount <= 0) {
+                        return;
+                    }
                     BigDecimal price = latestPriceByConfigId.get(ai.getConfig().getConfigId());
                     long readyCount = readyCountByConfigId.getOrDefault(ai.getConfig().getConfigId(), 0L);
-                    long totalCount = totalCountByConfigId.getOrDefault(ai.getConfig().getConfigId(), 0L);
 
                     VariantV2 v = ai.getConfig().getVariant();
                     PriceListItemDTO dto = PriceListItemDTO.builder()

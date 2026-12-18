@@ -94,6 +94,7 @@ export default function StepChonMay({ selectedConfigs, setSelectedConfigs, onNex
 
           if (p.configItems && p.configItems.length > 0) {
             p.configItems.forEach(ci => {
+              if (ci.stockTotal !== undefined && ci.stockTotal <= 0) return;
               const uniqueKey = ci.configId || `${p.platformId}_${ci.cpuCode}_${ci.ramCode}_${ci.ssdCode}_${ci.screenSpec}_${ci.gpuCode}`;
               if (!seenKeys.has(uniqueKey)) {
                 seenKeys.add(uniqueKey);
@@ -110,20 +111,6 @@ export default function StepChonMay({ selectedConfigs, setSelectedConfigs, onNex
                 });
               }
             });
-          } else {
-            const uniqueKey = p.platformId;
-            if (!seenKeys.has(uniqueKey)) {
-              seenKeys.add(uniqueKey);
-              flatConfigs.push({
-                uniqueKey,
-                configId: p.platformId,
-                platformId: p.platformId,
-                platformName: p.displayName || modelName,
-                modelTitle: modelName,
-                configSummary: 'Chưa có cấu hình chi tiết',
-                defaultSalePrice: 0,
-              });
-            }
           }
         });
 
@@ -274,13 +261,20 @@ export default function StepChonMay({ selectedConfigs, setSelectedConfigs, onNex
                       <div className="d-flex flex-column flex-grow-1" style={{ minWidth: 0 }}>
                         <div className="d-flex align-items-center justify-content-between gap-2">
                           <span className={`fw-bold text-truncate ${isSelected ? 'text-primary' : 'text-dark'}`}>{cfg.modelTitle}</span>
-                          {cfg.defaultSalePrice > 0 ? (
-                            <span className="badge bg-success-subtle text-success-emphasis border border-success-subtle flex-shrink-0">
-                              {formatCurrency(normalizePrice(cfg.defaultSalePrice))}đ
-                            </span>
-                          ) : (
-                            <span className="badge bg-light text-secondary border flex-shrink-0">Chưa có giá</span>
-                          )}
+                          <div className="d-flex align-items-center gap-1 flex-shrink-0">
+                            {cfg.stockTotal > 0 && (
+                              <span className="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">
+                                Tồn: {cfg.stockTotal}
+                              </span>
+                            )}
+                            {cfg.defaultSalePrice > 0 ? (
+                              <span className="badge bg-success-subtle text-success-emphasis border border-success-subtle">
+                                {formatCurrency(normalizePrice(cfg.defaultSalePrice))}đ
+                              </span>
+                            ) : (
+                              <span className="badge bg-light text-secondary border">Chưa có giá</span>
+                            )}
+                          </div>
                         </div>
                         <span className="text-secondary" style={{ fontSize: '11.5px', lineHeight: 1.35 }} title={cfg.configSummary}>
                           {cfg.configSummary}

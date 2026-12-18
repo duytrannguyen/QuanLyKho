@@ -88,6 +88,8 @@ public interface ClosedCycleRepository extends JpaRepository<ClosedCycle, Long>,
            "     cc.customerPhone LIKE CONCAT('%', :keyword, '%') OR " +
            "     LOWER(cc.customerName) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
            "     LOWER(cc.sourceReference) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+           "     LOWER(COALESCE(cc.trackingCode, '')) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+           "     LOWER(COALESCE(cc.shippingCarrier, '')) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
            "     LOWER(cc.cycleId) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
            "ORDER BY cc.saleDate DESC, cc.id DESC")
     List<ClosedCycle> findShippingOrders(@Param("isDelivered") Boolean isDelivered, @Param("keyword") String keyword);

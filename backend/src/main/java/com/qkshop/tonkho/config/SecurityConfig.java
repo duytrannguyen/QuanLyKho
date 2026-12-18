@@ -45,6 +45,9 @@ public class SecurityConfig {
 
             // Phân quyền URL chặt chẽ
             .authorizeHttpRequests(auth -> auth
+                // Cho phép internal ASYNC/ERROR dispatch (ví dụ SseEmitter /api/notifications/stream)
+                .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ASYNC, jakarta.servlet.DispatcherType.ERROR).permitAll()
+
                 // Cho phép preflight OPTIONS request
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 

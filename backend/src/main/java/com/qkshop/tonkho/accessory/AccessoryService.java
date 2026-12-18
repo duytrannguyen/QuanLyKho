@@ -15,6 +15,8 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class AccessoryService {
 
+    public static final String EXTERNAL_ACCESSORY_SKU = "NGOAI-KHO";
+
     private final AccessoryRepository accessoryRepository;
     private final AccessoryHistoryRepository accessoryHistoryRepository;
     private final AccessoryOrderRepository accessoryOrderRepository;
@@ -236,28 +238,56 @@ public class AccessoryService {
         BigDecimal totalAmount = BigDecimal.ZERO;
 
         for (Map<String, Object> itemReq : itemsReq) {
-            String sku = (String) itemReq.get("sku");
             Integer quantity = parseInteger(itemReq.get("quantity"), 1);
-            if (sku == null || quantity <= 0) continue;
+            if (quantity == null || quantity <= 0) continue;
 
-            Accessory accessory = accessoryRepository.findBySku(sku)
-                    .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy phụ kiện với mã: " + sku));
+            boolean external = isExternalItem(itemReq);
+            Long accessoryId = null;
+            String itemSku;
+            String itemName;
+            int defaultWarrantyMonths = 0;
+            BigDecimal defaultPrice = BigDecimal.ZERO;
 
-            if (accessory.getQuantity() < quantity) {
-                throw new IllegalStateException("Số lượng tồn kho không đủ cho phụ kiện: " + accessory.getName() + " (Còn: " + accessory.getQuantity() + ")");
+            if (external) {
+                itemName = itemReq.get("name") != null ? itemReq.get("name").toString().trim() : "";
+                if (itemName.isEmpty()) {
+                    throw new IllegalArgumentException("Vui lòng nhập tên phụ kiện ngoài kho");
+                }
+                itemSku = EXTERNAL_ACCESSORY_SKU;
+            } else {
+                String sku = itemReq.get("sku") != null ? itemReq.get("sku").toString().trim() : null;
+                if (sku == null || sku.isEmpty()) continue;
+
+                Accessory accessory = accessoryRepository.findBySku(sku)
+                        .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy phụ kiện với mã: " + sku));
+
+                if (accessory.getQuantity() < quantity) {
+                    throw new IllegalStateException("Số lượng tồn kho không đủ cho phụ kiện: " + accessory.getName() + " (Còn: " + accessory.getQuantity() + ")");
+                }
+
+                // Trừ tồn kho
+                accessory.setQuantity(accessory.getQuantity() - quantity);
+                accessoryRepository.save(accessory);
+
+                accessoryId = accessory.getId();
+                itemSku = accessory.getSku();
+                itemName = accessory.getName();
+                defaultPrice = accessory.getPrice() != null ? accessory.getPrice() : BigDecimal.ZERO;
+                defaultWarrantyMonths = accessory.getDefaultWarrantyMonths() != null ? accessory.getDefaultWarrantyMonths() : 0;
             }
-
-            // Trừ tồn kho
-            accessory.setQuantity(accessory.getQuantity() - quantity);
-            accessoryRepository.save(accessory);
 
             // Đơn giá
-            BigDecimal price = accessory.getPrice();
+            BigDecimal price = defaultPrice;
             Object priceObj = itemReq.get("price");
             if (priceObj != null && !priceObj.toString().trim().isEmpty()) {
-                price = new BigDecimal(priceObj.toString().replaceAll("[^0-9.]", ""));
+                String cleanPrice = priceObj.toString().replaceAll("[^0-9.]", "").trim();
+                if (!cleanPrice.isEmpty()) {
+                    price = new BigDecimal(cleanPrice);
+                }
             }
-            if (price == null) price = BigDecimal.ZERO;
+            if (price == null || price.compareTo(BigDecimal.ZERO) < 0) {
+                price = BigDecimal.ZERO;
+            }
 
             // Thời hạn bảo hành riêng cho món này
             Object wValueObj = itemReq.get("warrantyValue");
@@ -269,8 +299,7 @@ public class AccessoryService {
                 warrantyValue = parseInteger(wValueObj, null);
             }
 
-            Integer warrantyMonths = parseInteger(itemReq.get("warrantyMonths"), 
-                    accessory.getDefaultWarrantyMonths() != null ? accessory.getDefaultWarrantyMonths() : 0);
+            Integer warrantyMonths = parseInteger(itemReq.get("warrantyMonths"), defaultWarrantyMonths);
 
             String warrantyUnit = wUnitObj != null ? wUnitObj.toString().trim().toUpperCase() : "THANG";
             String warrantyPeriod = wPeriodObj != null ? wPeriodObj.toString().trim() : null;
@@ -297,12 +326,13 @@ public class AccessoryService {
             }
 
             String serialNumber = (String) itemReq.get("serialNumber");
-            String note = (String) itemReq.get("note");
+            String note = itemReq.get("note") != null ? itemReq.get("note").toString().trim() : null;
+            if (note != null && note.isEmpty()) note = null;
 
             AccessoryOrderItem item = AccessoryOrderItem.builder()
-                    .accessoryId(accessory.getId())
-                    .sku(accessory.getSku())
-                    .accessoryName(accessory.getName())
+                    .accessoryId(accessoryId)
+                    .sku(itemSku)
+                    .accessoryName(itemName)
                     .quantity(quantity)
                     .price(price)
                     .warrantyMonths(warrantyMonths)
@@ -315,17 +345,22 @@ public class AccessoryService {
             order.addItem(item);
             totalAmount = totalAmount.add(price.multiply(BigDecimal.valueOf(quantity)));
 
-            // Ghi vào AccessoryHistory để giữ tương thích lịch sử xuất kho
+            // Ghi vào AccessoryHistory để giữ tương thích lịch sử bán phụ kiện
             AccessoryHistory history = new AccessoryHistory();
-            history.setSku(accessory.getSku());
-            history.setName(accessory.getName());
+            history.setSku(itemSku);
+            history.setName(itemName);
             history.setQuantity(quantity);
             history.setPrice(price);
             history.setAction("SELL");
-            history.setNote("Đơn: " + orderCode + (note != null ? " - " + note : ""));
+            String historyPrefix = external ? "[Ngoài kho] Đơn: " : "Đơn: ";
+            history.setNote(historyPrefix + orderCode + (note != null ? " - " + note : ""));
             history.setCustomerName(customerName);
             history.setCustomerPhone(customerPhone);
             accessoryHistoryRepository.save(history);
+        }
+
+        if (order.getItems().isEmpty()) {
+            throw new IllegalArgumentException("Vui lòng chọn hoặc nhập ít nhất 1 phụ kiện hợp lệ để xuất bán");
         }
 
         BigDecimal discount = BigDecimal.ZERO;
@@ -362,21 +397,25 @@ public class AccessoryService {
 
         if (order.getItems() != null) {
             for (AccessoryOrderItem item : order.getItems()) {
-                if (item.getSku() != null && item.getQuantity() != null && item.getQuantity() > 0) {
-                    accessoryRepository.findBySku(item.getSku()).ifPresent(acc -> {
-                        acc.setQuantity(acc.getQuantity() + item.getQuantity());
-                        accessoryRepository.save(acc);
-                    });
+                boolean isExternal = item.getAccessoryId() == null
+                        || EXTERNAL_ACCESSORY_SKU.equalsIgnoreCase(item.getSku());
+                if (item.getQuantity() != null && item.getQuantity() > 0) {
+                    if (!isExternal && item.getSku() != null && !item.getSku().isBlank()) {
+                        accessoryRepository.findBySku(item.getSku()).ifPresent(acc -> {
+                            acc.setQuantity(acc.getQuantity() + item.getQuantity());
+                            accessoryRepository.save(acc);
+                        });
+                    }
 
                     AccessoryHistory history = new AccessoryHistory();
-                    history.setSku(item.getSku());
+                    history.setSku(item.getSku() != null ? item.getSku() : EXTERNAL_ACCESSORY_SKU);
                     history.setName(item.getAccessoryName());
                     history.setQuantity(item.getQuantity());
                     history.setPrice(item.getPrice());
                     history.setAction("RETURN");
                     history.setCustomerName(order.getCustomerName());
                     history.setCustomerPhone(order.getCustomerPhone());
-                    history.setNote("Hoàn trả đơn phụ kiện " + order.getOrderCode()
+                    history.setNote((isExternal ? "[Ngoài kho] " : "") + "Hoàn trả đơn phụ kiện " + order.getOrderCode()
                             + (reason != null && !reason.isBlank() ? " • Lý do: " + reason.trim() : ""));
                     accessoryHistoryRepository.save(history);
                 }
@@ -403,6 +442,20 @@ public class AccessoryService {
             org.slf4j.LoggerFactory.getLogger(AccessoryService.class)
                     .warn("Không thể đồng bộ SalesOrder từ AccessoryOrder {}: {}", order.getOrderCode(), e.getMessage());
         }
+    }
+
+    private boolean isExternalItem(Map<String, Object> itemReq) {
+        if (itemReq == null) return false;
+        Object isCustomObj = itemReq.get("isCustom");
+        Object isExternalObj = itemReq.get("isExternal");
+        if (Boolean.TRUE.equals(isCustomObj) || "true".equalsIgnoreCase(String.valueOf(isCustomObj))) {
+            return true;
+        }
+        if (Boolean.TRUE.equals(isExternalObj) || "true".equalsIgnoreCase(String.valueOf(isExternalObj))) {
+            return true;
+        }
+        String sku = itemReq.get("sku") != null ? itemReq.get("sku").toString().trim() : "";
+        return sku.isEmpty() || EXTERNAL_ACCESSORY_SKU.equalsIgnoreCase(sku);
     }
 
     private Integer parseInteger(Object val, Integer defaultValue) {
@@ -490,19 +543,41 @@ public class AccessoryService {
         BigDecimal totalAmount = BigDecimal.ZERO;
 
         for (Map<String, Object> req : accessoriesToDeduct) {
-            String sku = (String) req.get("sku");
             Integer quantity = parseInteger(req.get("quantity"), 1);
-            if (sku == null || sku.trim().isEmpty() || quantity <= 0) continue;
+            if (quantity == null || quantity <= 0) continue;
 
-            Accessory accessory = accessoryRepository.findBySku(sku.trim())
-                    .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy phụ kiện: " + sku));
+            boolean external = isExternalItem(req);
+            Accessory accessory = null;
+            Long accessoryId = null;
+            String itemSku;
+            String itemName;
+            int defaultWarrantyMonths = 0;
 
-            if (accessory.getQuantity() < quantity) {
-                throw new IllegalStateException("Số lượng tồn kho không đủ cho phụ kiện: " + accessory.getName());
+            if (external) {
+                itemName = req.get("name") != null ? req.get("name").toString().trim() : "";
+                if (itemName.isEmpty()) {
+                    throw new IllegalArgumentException("Vui lòng nhập tên phụ kiện ngoài kho");
+                }
+                itemSku = EXTERNAL_ACCESSORY_SKU;
+            } else {
+                String sku = req.get("sku") != null ? req.get("sku").toString().trim() : null;
+                if (sku == null || sku.isEmpty()) continue;
+
+                accessory = accessoryRepository.findBySku(sku)
+                        .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy phụ kiện: " + sku));
+
+                if (accessory.getQuantity() < quantity) {
+                    throw new IllegalStateException("Số lượng tồn kho không đủ cho phụ kiện: " + accessory.getName());
+                }
+
+                accessory.setQuantity(accessory.getQuantity() - quantity);
+                accessoryRepository.save(accessory);
+
+                accessoryId = accessory.getId();
+                itemSku = accessory.getSku();
+                itemName = accessory.getName();
+                defaultWarrantyMonths = accessory.getDefaultWarrantyMonths() != null ? accessory.getDefaultWarrantyMonths() : 0;
             }
-
-            accessory.setQuantity(accessory.getQuantity() - quantity);
-            accessoryRepository.save(accessory);
 
             // Phân biệt 3 loại: Sạc kèm máy (0đ, BH theo máy), Quà tặng mặc định (0đ), Phụ kiện bán kèm ngoài mặc định (Có tính phí)
             boolean isCharger = Boolean.TRUE.equals(req.get("isCharger")) || "true".equalsIgnoreCase(String.valueOf(req.get("isCharger")));
@@ -511,17 +586,18 @@ public class AccessoryService {
 
             // Ghi lại lịch sử bán
             AccessoryHistory history = new AccessoryHistory();
-            history.setSku(accessory.getSku());
-            history.setName(accessory.getName());
+            history.setSku(itemSku);
+            history.setName(itemName);
             history.setQuantity(quantity);
             history.setPrice(price);
             history.setAction("SELL");
+            String extPrefix = external ? "[Ngoài kho] " : "";
             if (isCharger) {
-                history.setNote("Sạc kèm theo máy" + (cycleId != null ? " (" + cycleId + ")" : ""));
+                history.setNote(extPrefix + "Sạc kèm theo máy" + (cycleId != null ? " (" + cycleId + ")" : ""));
             } else if (isGift) {
-                history.setNote("Quà tặng mặc định kèm máy" + (cycleId != null ? " (" + cycleId + ")" : ""));
+                history.setNote(extPrefix + (external ? "Quà tặng kèm máy" : "Quà tặng mặc định kèm máy") + (cycleId != null ? " (" + cycleId + ")" : ""));
             } else {
-                history.setNote("Phụ kiện bán kèm ngoài mặc định" + (cycleId != null ? " (" + cycleId + ")" : ""));
+                history.setNote(extPrefix + "Phụ kiện bán kèm ngoài mặc định" + (cycleId != null ? " (" + cycleId + ")" : ""));
             }
             history.setCustomerName(customerName);
             history.setCustomerPhone(customerPhone);
@@ -550,18 +626,26 @@ public class AccessoryService {
                             + (hasMachineWp ? " (" + warrantyPeriod + ")" : "")
                             + (cycleId != null ? " • " + cycleId : "");
                 } else {
-                    warrantyMonths = accessory.getDefaultWarrantyMonths() != null ? accessory.getDefaultWarrantyMonths() : 0;
-                    warrantyPeriod = warrantyMonths > 0 ? warrantyMonths + " Tháng" : "Không BH";
+                    warrantyMonths = parseInteger(req.get("warrantyMonths"), defaultWarrantyMonths);
+                    Object wpObj = req.get("warrantyPeriod");
+                    warrantyPeriod = (wpObj != null && !wpObj.toString().trim().isEmpty())
+                            ? wpObj.toString().trim()
+                            : (warrantyMonths > 0 ? warrantyMonths + " Tháng" : "Không BH");
                     LocalDate baseDate = deliveryDate != null ? deliveryDate : actualSaleDate.toLocalDate();
                     warrantyExpiry = (warrantyMonths > 0 && !pendingShipping) ? baseDate.plusMonths(warrantyMonths) : null;
-                    itemNote = isGift ? "[Quà mặc định - 0đ] Kèm máy " + (cycleId != null ? cycleId : "")
-                                      : "[Bán ngoài mặc định] Kèm máy " + (cycleId != null ? cycleId : "");
+                    if (external) {
+                        itemNote = isGift ? "[Ngoài kho • Quà tặng - 0đ] Kèm máy " + (cycleId != null ? cycleId : "")
+                                          : "[Ngoài kho • Bán kèm] Kèm máy " + (cycleId != null ? cycleId : "");
+                    } else {
+                        itemNote = isGift ? "[Quà mặc định - 0đ] Kèm máy " + (cycleId != null ? cycleId : "")
+                                          : "[Bán ngoài mặc định] Kèm máy " + (cycleId != null ? cycleId : "");
+                    }
                 }
 
                 AccessoryOrderItem item = AccessoryOrderItem.builder()
-                        .accessoryId(accessory.getId())
-                        .sku(accessory.getSku())
-                        .accessoryName(accessory.getName())
+                        .accessoryId(accessoryId)
+                        .sku(itemSku)
+                        .accessoryName(itemName)
                         .quantity(quantity)
                         .price(price)
                         .warrantyMonths(warrantyMonths)

@@ -1,11 +1,22 @@
 import React, { useState } from 'react';
-import { X, Edit3, Save, AlertCircle, Calendar, User, Phone, Laptop, FileText, Truck, Clock, CheckCircle } from 'lucide-react';
-import { apiBaoHanh } from '../../api';
+import { Edit3, Save, Calendar, User, Phone, Truck } from 'lucide-react';
+import { apiBaoHanh, apiLinhKien } from '../../api';
 import { useToast } from '../../contexts/notification/NguCanhThongBao';
-import { tinhNgayHetHanBaoHanh, getTodayDateString, normalizePhoneInput, isValidVietnamPhone } from '../../utils/dinh_dang';
+import {
+  tinhNgayHetHanBaoHanh,
+  getTodayDateString,
+  normalizePhoneInput,
+  isValidVietnamPhone,
+  isExternalWarranty,
+  formatCurrency,
+  parseCurrency
+} from '../../utils/dinh_dang';
 
 export default function ModalSuaDonMay({ order, onClose, onSuccess }) {
   const { showToast } = useToast();
+  const isPartOrder = order?.orderType === 'PART';
+  const orderTotal = Number(order?.finalPrice ?? order?.salePrice ?? order?.finalAmount ?? 0) || 0;
+
   const [customerName, setCustomerName] = useState(order.customerName || '');
   const [customerPhone, setCustomerPhone] = useState(order.customerPhone || '');
   const [warrantyPeriod, setWarrantyPeriod] = useState(order.warrantyPeriod || '6 tháng');
@@ -20,22 +31,19 @@ export default function ModalSuaDonMay({ order, onClose, onSuccess }) {
   const [shippingCarrier, setShippingCarrier] = useState(order.shippingCarrier || '');
   const [trackingCode, setTrackingCode] = useState(order.trackingCode || '');
   const [shippingAddress, setShippingAddress] = useState(order.shippingAddress || '');
-  const [depositAmount, setDepositAmount] = useState(order.depositAmount || '');
-  const [codAmount, setCodAmount] = useState(order.codAmount || '');
+  const [depositAmount, setDepositAmount] = useState(
+    Number(order.depositAmount) > 0 ? String(Number(order.depositAmount)) : ''
+  );
+  const [codAmount, setCodAmount] = useState(
+    Number(order.codAmount) > 0 ? String(Number(order.codAmount)) : ''
+  );
   const [saleNote, setSaleNote] = useState(order.saleNote || '');
   const [isSaving, setIsSaving] = useState(false);
 
-  const isCompanyWarranty = Boolean(
-    warrantyPeriod &&
-      (warrantyPeriod.toLowerCase().includes('hãng') ||
-        warrantyPeriod.toLowerCase().includes('hang') ||
-        warrantyPeriod.toLowerCase().includes('fpt') ||
-        warrantyPeriod.toLowerCase().includes('tgdd') ||
-        warrantyPeriod.toLowerCase().includes('dmx'))
-  );
+  const isCompanyWarranty = isExternalWarranty(warrantyPeriod);
 
   const calculateExpiry = (period, ship, deliv, dDate) => {
-    if (period && period.toLowerCase().includes('hãng')) {
+    if (isExternalWarranty(period)) {
       return warrantyExpiry;
     }
     if (ship && !deliv) return '';
@@ -54,14 +62,32 @@ export default function ModalSuaDonMay({ order, onClose, onSuccess }) {
     if (!checked) {
       setIsDelivered(false);
       setDeliveryDate('');
+      setShippingCarrier('');
+      setTrackingCode('');
+      setShippingAddress('');
+      setDepositAmount('');
+      setCodAmount('');
       if (!isCompanyWarranty) {
         const auto = calculateExpiry(warrantyPeriod, false, false, '');
         if (auto) setWarrantyExpiry(auto);
       }
     } else {
+      if (orderTotal > 0 && !depositAmount && !codAmount) {
+        setCodAmount(String(orderTotal));
+      }
       if (!isDelivered && !isCompanyWarranty) {
         setWarrantyExpiry('');
       }
+    }
+  };
+
+  const handleDepositInputChange = (rawVal) => {
+    const cleanDep = parseCurrency(rawVal);
+    setDepositAmount(cleanDep);
+    if (orderTotal > 0) {
+      const depNum = Number(cleanDep) || 0;
+      const autoCod = Math.max(0, orderTotal - depNum);
+      setCodAmount(autoCod > 0 ? String(autoCod) : '0');
     }
   };
 
@@ -96,33 +122,64 @@ export default function ModalSuaDonMay({ order, onClose, onSuccess }) {
       return;
     }
 
-    if (isShipping && isDelivered && !deliveryDate) {
-      showToast('Vui lòng chọn ngày khách nhận hàng', 'warning');
-      return;
+    const depNum = isShipping ? (Number(parseCurrency(depositAmount)) || 0) : 0;
+    const codNum = isShipping ? (Number(parseCurrency(codAmount)) || 0) : 0;
+
+    if (isShipping) {
+      if (!shippingAddress.trim()) {
+        showToast('Vui lòng nhập địa chỉ nhận hàng cho đơn gửi ship', 'warning');
+        return;
+      }
+      if (orderTotal > 0 && depNum > orderTotal) {
+        showToast('Tiền đặt cọc không được vượt quá tổng thanh toán của đơn hàng', 'danger');
+        return;
+      }
+      if (orderTotal > 0 && depNum + codNum > orderTotal) {
+        showToast('Tổng tiền đặt cọc và thu hộ COD không được vượt quá tổng thanh toán của đơn hàng', 'danger');
+        return;
+      }
+      if (isDelivered) {
+        if (!deliveryDate) {
+          showToast('Vui lòng chọn ngày khách nhận hàng', 'warning');
+          return;
+        }
+        const saleDateStr = order.saleDate ? String(order.saleDate).slice(0, 10) : '';
+        if (saleDateStr && deliveryDate < saleDateStr) {
+          showToast(`Ngày khách nhận hàng không được nhỏ hơn ngày bán (${saleDateStr})`, 'danger');
+          return;
+        }
+      }
     }
 
     setIsSaving(true);
     try {
-      await apiBaoHanh.updateMachineOrder(order.cycleId, {
+      const payload = {
         customerName: customerName.trim(),
         customerPhone: cleanPhone,
         isShipping,
         isDelivered: isShipping ? isDelivered : true,
         deliveryDate: isShipping ? (isDelivered ? (deliveryDate || null) : null) : null,
-        shippingCarrier: shippingCarrier || null,
-        trackingCode: trackingCode || null,
-        shippingAddress: shippingAddress || null,
-        depositAmount: depositAmount ? Number(depositAmount) : 0,
-        codAmount: codAmount ? Number(codAmount) : 0,
+        shippingCarrier: isShipping ? (shippingCarrier.trim() || null) : null,
+        trackingCode: isShipping ? (trackingCode.trim() || null) : null,
+        shippingAddress: isShipping ? (shippingAddress.trim() || null) : null,
+        depositAmount: depNum,
+        codAmount: codNum,
         warrantyPeriod: warrantyPeriod.trim(),
         warrantyExpiry: (isShipping && !isDelivered && !isCompanyWarranty) ? null : (warrantyExpiry || null),
         saleNote: saleNote.trim()
-      });
-      showToast('Cập nhật thông tin đơn máy thành công!', 'success');
+      };
+
+      if (isPartOrder) {
+        await apiLinhKien.updateOrder(order.partOrderId || order.id, payload);
+        showToast('Cập nhật thông tin đơn linh kiện thành công!', 'success');
+      } else {
+        await apiBaoHanh.updateMachineOrder(order.cycleId, payload);
+        showToast('Cập nhật thông tin đơn máy thành công!', 'success');
+      }
       onSuccess?.();
       onClose();
     } catch (err) {
-      showToast(err.userMessage || err.message || 'Lỗi khi cập nhật đơn máy', 'danger');
+      showToast(err.userMessage || err.message || 'Lỗi khi cập nhật đơn hàng', 'danger');
     } finally {
       setIsSaving(false);
     }
@@ -135,7 +192,7 @@ export default function ModalSuaDonMay({ order, onClose, onSuccess }) {
           <div className="modal-header bg-primary text-white py-3">
             <h5 className="modal-title fw-bold d-flex align-items-center gap-2">
               <Edit3 size={20} />
-              Chỉnh Sửa Đơn Máy: {order.serialKey}
+              {isPartOrder ? `Chỉnh Sửa Đơn Linh Kiện: ${order.orderCode}` : `Chỉnh Sửa Đơn Máy: ${order.serialKey}`}
             </h5>
             <button type="button" className="btn-close btn-close-white" onClick={onClose} disabled={isSaving} />
           </div>
@@ -143,9 +200,18 @@ export default function ModalSuaDonMay({ order, onClose, onSuccess }) {
           <form onSubmit={handleSubmit}>
             <div className="modal-body p-4">
               <div className="mb-3">
-                <label className="form-label small fw-semibold text-secondary">Dòng máy & Serial</label>
-                <div className="p-2 bg-light rounded border fw-bold text-dark">
-                  {order.sourceModelText || 'Không rõ'} - <span className="font-monospace text-primary">{order.serialKey}</span>
+                <label className="form-label small fw-semibold text-secondary">
+                  {isPartOrder ? 'Sản phẩm linh kiện & Mã đơn' : 'Dòng máy & Serial'}
+                </label>
+                <div className="p-2 bg-light rounded border fw-bold text-dark d-flex flex-wrap justify-content-between align-items-center gap-2">
+                  <span>
+                    {order.sourceModelText || 'Không rõ'} - <span className="font-monospace text-primary">{isPartOrder ? order.orderCode : order.serialKey}</span>
+                  </span>
+                  {orderTotal > 0 && (
+                    <span className="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle">
+                      Tổng đơn: {formatCurrency(orderTotal)} đ
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -234,13 +300,40 @@ export default function ModalSuaDonMay({ order, onClose, onSuccess }) {
                             />
                           </div>
                           <div className="col-12">
-                            <label className="form-label small fw-semibold text-secondary mb-0.5">Địa chỉ nhận hàng (Giao hàng)</label>
+                            <label className="form-label small fw-semibold text-secondary mb-0.5">
+                              Địa chỉ nhận hàng (Giao hàng) <span className="text-danger">*</span>
+                            </label>
                             <input
                               type="text"
                               className="form-control form-control-sm"
                               placeholder="Số nhà, tên đường, phường/xã, quận/huyện, tỉnh/TP..."
                               value={shippingAddress}
                               onChange={(e) => setShippingAddress(e.target.value)}
+                              required={isShipping}
+                            />
+                          </div>
+                          <div className="col-md-6">
+                            <label className="form-label small fw-semibold text-secondary mb-0.5">
+                              Tiền khách đặt cọc (VNĐ)
+                            </label>
+                            <input
+                              type="text"
+                              className="form-control form-control-sm text-end fw-bold text-success"
+                              placeholder="0"
+                              value={formatCurrency(depositAmount)}
+                              onChange={(e) => handleDepositInputChange(e.target.value)}
+                            />
+                          </div>
+                          <div className="col-md-6">
+                            <label className="form-label small fw-semibold text-secondary mb-0.5">
+                              Thu hộ COD (VNĐ)
+                            </label>
+                            <input
+                              type="text"
+                              className="form-control form-control-sm text-end fw-bold text-danger"
+                              placeholder="0"
+                              value={formatCurrency(codAmount)}
+                              onChange={(e) => setCodAmount(parseCurrency(e.target.value))}
                             />
                           </div>
                         </div>
@@ -292,43 +385,47 @@ export default function ModalSuaDonMay({ order, onClose, onSuccess }) {
                   </div>
                 </div>
 
-                <div className="col-12 col-md-6">
-                  <label className="form-label small fw-semibold text-secondary">Gói bảo hành</label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    placeholder="VD: 1 tháng, 6 tháng, 1 năm..."
-                    value={warrantyPeriod}
-                    onChange={(e) => handleWarrantyPeriodChange(e.target.value)}
-                  />
-                </div>
-
-                <div className="col-12 col-md-6">
-                  <label className="form-label small fw-semibold text-secondary">
-                    Ngày hết hạn bảo hành
-                    {isShipping && !isDelivered && !isCompanyWarranty && (
-                      <span className="badge bg-warning text-dark ms-2">Chờ nhận hàng</span>
-                    )}
-                    {isCompanyWarranty && (
-                      <span className="badge bg-primary text-white ms-2">Bảo hành hãng</span>
-                    )}
-                  </label>
-                  <div className="input-group">
-                    <span className="input-group-text bg-white"><Calendar size={16} className="text-muted" /></span>
-                    <input
-                      type="date"
-                      className="form-control"
-                      value={warrantyExpiry}
-                      onChange={(e) => setWarrantyExpiry(e.target.value)}
-                      disabled={isShipping && !isDelivered && !isCompanyWarranty}
-                    />
-                  </div>
-                  {isShipping && !isDelivered && !isCompanyWarranty && (
-                    <div className="small text-muted mt-1">
-                      (Bảo hành sẽ tự động tính khi tích "Xác nhận khách đã nhận hàng")
+                {!isPartOrder && (
+                  <>
+                    <div className="col-12 col-md-6">
+                      <label className="form-label small fw-semibold text-secondary">Gói bảo hành</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="VD: 1 tháng, 6 tháng, 1 năm, Bảo hành FPT..."
+                        value={warrantyPeriod}
+                        onChange={(e) => handleWarrantyPeriodChange(e.target.value)}
+                      />
                     </div>
-                  )}
-                </div>
+
+                    <div className="col-12 col-md-6">
+                      <label className="form-label small fw-semibold text-secondary">
+                        Ngày hết hạn bảo hành
+                        {isShipping && !isDelivered && !isCompanyWarranty && (
+                          <span className="badge bg-warning text-dark ms-2">Chờ nhận hàng</span>
+                        )}
+                        {isCompanyWarranty && (
+                          <span className="badge bg-primary text-white ms-2">Bảo hành hãng/đơn vị ngoài</span>
+                        )}
+                      </label>
+                      <div className="input-group">
+                        <span className="input-group-text bg-white"><Calendar size={16} className="text-muted" /></span>
+                        <input
+                          type="date"
+                          className="form-control"
+                          value={warrantyExpiry}
+                          onChange={(e) => setWarrantyExpiry(e.target.value)}
+                          disabled={isShipping && !isDelivered && !isCompanyWarranty}
+                        />
+                      </div>
+                      {isShipping && !isDelivered && !isCompanyWarranty && (
+                        <div className="small text-muted mt-1">
+                          (Bảo hành sẽ tự động tính khi tích "Xác nhận khách đã nhận hàng")
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
 
                 <div className="col-12">
                   <label className="form-label small fw-semibold text-secondary">Ghi chú giao dịch</label>

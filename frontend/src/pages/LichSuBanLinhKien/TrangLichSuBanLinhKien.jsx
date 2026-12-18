@@ -480,9 +480,16 @@ export default function TrangLichSuBanLinhKien() {
                       {(selectedOrder.items || []).map((it, idx) => (
                         <tr key={idx}>
                           <td className="ps-3 py-2">
-                            <div className="fw-semibold text-dark">{it.partName}</div>
+                            <div className="d-flex align-items-center gap-2 flex-wrap">
+                              <span className="fw-semibold text-dark">{it.partName}</span>
+                              {(it.partId == null || it.sku === 'NGOAI-KHO') && (
+                                <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style={{ fontSize: '10.5px' }}>
+                                  Ngoài kho
+                                </span>
+                              )}
+                            </div>
                             <div className="small text-muted">
-                              {it.sku}
+                              {it.sku !== 'NGOAI-KHO' ? it.sku : 'Linh kiện ngoài kho'}
                               {it.serialNumber ? ` • Tem/SN: ${it.serialNumber}` : ''}
                               {it.note ? ` • ${it.note}` : ''}
                             </div>

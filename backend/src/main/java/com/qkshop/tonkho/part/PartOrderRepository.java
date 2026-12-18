@@ -35,4 +35,30 @@ public interface PartOrderRepository extends JpaRepository<PartOrder, Long> {
            "LOWER(COALESCE(o.trackingCode, '')) LIKE LOWER(CONCAT('%', :kw, '%')) " +
            "ORDER BY o.saleDate DESC")
     List<PartOrder> searchOrders(@Param("kw") String keyword);
+
+    @Query("SELECT DISTINCT o FROM PartOrder o LEFT JOIN FETCH o.items it " +
+           "WHERE o.isShipping = true " +
+           "AND (o.status IS NULL OR UPPER(o.status) NOT IN ('RETURNED', 'CANCELLED')) " +
+           "AND (:isDelivered IS NULL OR o.isDelivered = :isDelivered) " +
+           "AND (:keyword IS NULL OR :keyword = '' OR " +
+           "     LOWER(o.orderCode) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+           "     LOWER(o.customerName) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+           "     o.customerPhone LIKE CONCAT('%', :keyword, '%') OR " +
+           "     LOWER(COALESCE(o.trackingCode, '')) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+           "     LOWER(COALESCE(o.shippingCarrier, '')) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+           "     LOWER(COALESCE(o.targetDevice, '')) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+           "     LOWER(COALESCE(it.partName, '')) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+           "     LOWER(COALESCE(it.sku, '')) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+           "     LOWER(COALESCE(it.serialNumber, '')) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
+           "ORDER BY o.saleDate DESC, o.id DESC")
+    List<PartOrder> findShippingOrders(@Param("isDelivered") Boolean isDelivered, @Param("keyword") String keyword);
+
+    @Query("SELECT COUNT(o) FROM PartOrder o WHERE o.isShipping = true AND (o.status IS NULL OR UPPER(o.status) NOT IN ('RETURNED', 'CANCELLED'))")
+    long countActiveShippingOrders();
+
+    @Query("SELECT COUNT(o) FROM PartOrder o WHERE o.isShipping = true AND (o.isDelivered IS NULL OR o.isDelivered = false) AND (o.status IS NULL OR UPPER(o.status) NOT IN ('RETURNED', 'CANCELLED'))")
+    long countPendingShippingOrders();
+
+    @Query("SELECT COUNT(o) FROM PartOrder o WHERE o.isShipping = true AND o.isDelivered = true AND (o.status IS NULL OR UPPER(o.status) NOT IN ('RETURNED', 'CANCELLED'))")
+    long countDeliveredShippingOrders();
 }

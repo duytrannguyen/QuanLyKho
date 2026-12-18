@@ -5,6 +5,13 @@ import { formatCurrency, formatDate } from '../../utils/dinh_dang';
 import PhanTrang from '../../components/common/PhanTrang';
 import { useToast } from '../../contexts/notification/NguCanhThongBao';
 import { useAuth } from '../../contexts/NguCanhXacThuc';
+import ModalTuyChonXuatExcel from '../../components/common/ModalTuyChonXuatExcel';
+import { COT_LICH_SU_MA_MAY } from '../../constants/cotXuatExcel';
+import { taiFileBlob, taoTenFileExcel } from '../../utils/taiFile';
+
+const COT_SO_XUAT_KHAC = COT_LICH_SU_MA_MAY.filter((c) =>
+  ['sourceReference', 'serialKey', 'brandName', 'modelName', 'configDisplayName', 'closeReason', 'closedBy',
+    'closedAt', 'intakeAt', 'salePrice', 'storageDays', 'note'].includes(c.key));
 
 export default function ModalSoXuatKhac({ isOpen, onClose, onMachineRestored }) {
   const { showToast } = useToast();
@@ -93,35 +100,25 @@ export default function ModalSoXuatKhac({ isOpen, onClose, onMachineRestored }) 
     }
   };
 
+  const [showExport, setShowExport] = useState(false);
+
   const handleExportExcel = () => {
     if (!requirePermission('EXPORT_DATA', showToast, 'Xuất sổ xuất khác ra Excel')) return;
-    if (!results || results.length === 0) {
-      showToast('Không có dữ liệu để xuất Excel', 'warning');
-      return;
-    }
-    const headers = ['STT', 'Mã phiếu xuất', 'Serial', 'Tên máy', 'Cấu hình', 'Lý do xuất khác', 'Người thực hiện', 'Thời gian xuất', 'Giá niêm yết'];
-    const rows = results.map((r, i) => [
-      i + 1,
-      r.sourceReference || '',
-      r.serialKey || '',
-      (r.sourceModelText || '').replace(/,/g, ' '),
-      (r.configDisplayName || '').replace(/,/g, ' '),
-      (r.closeReason || r.note || '').replace(/,/g, ' '),
-      r.closedBy || '',
-      r.closedAt ? new Date(r.closedAt).toLocaleString('vi-VN') : '',
-      r.salePriceSnapshot || ''
-    ]);
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(row => row.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `So_Xuat_Khac_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    showToast('Đã tải xuống sổ xuất khác thành công!', 'success');
+    setShowExport(true);
+  };
+
+  const handleConfirmExport = async ({ columns, from, to }) => {
+    const res = await apiMayMoc.exportHistoryExcel({
+      query: debouncedQuery || undefined,
+      status: 'OTHER',
+      from,
+      to,
+      dateField: 'CLOSED',
+      columns: columns || undefined,
+      fileName: 'So_Xuat_Khac',
+    });
+    taiFileBlob(res, taoTenFileExcel('So_Xuat_Khac'));
+    showToast('Đã xuất toàn bộ sổ xuất khác ra Excel!', 'success');
   };
 
   if (!isOpen) return null;
@@ -381,6 +378,16 @@ export default function ModalSoXuatKhac({ isOpen, onClose, onMachineRestored }) 
         </div>
       )}
 
+      <ModalTuyChonXuatExcel
+        isOpen={showExport}
+        onClose={() => setShowExport(false)}
+        title="Xuất Excel sổ xuất khác"
+        storageKey="soXuatKhac"
+        columns={COT_SO_XUAT_KHAC}
+        dateConfig={{ fields: [{ value: 'CLOSED', label: 'Ngày xuất' }] }}
+        note={debouncedQuery ? `Áp dụng từ khóa tìm kiếm hiện tại: "${debouncedQuery}"` : undefined}
+        onExport={handleConfirmExport}
+      />
     </div>
   );
 }

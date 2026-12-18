@@ -54,6 +54,8 @@ public interface ActiveInventoryRepository extends JpaRepository<ActiveInventory
     @Query("SELECT ai FROM ActiveInventory ai WHERE ai.config.configId = :configId AND ai.state = :state")
     List<ActiveInventory> findByConfigIdAndState(@Param("configId") String configId, @Param("state") CycleState state);
 
+    long countByConfig_ConfigIdAndStateNot(String configId, CycleState state);
+
     Page<ActiveInventory> findByState(CycleState state, Pageable pageable);
 
     @Query("SELECT ai FROM ActiveInventory ai " +

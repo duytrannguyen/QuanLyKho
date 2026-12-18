@@ -1,10 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Truck, Clock, CheckCircle2, Search, RotateCcw, Edit3, Eye,
-  Calendar, ShieldCheck, AlertCircle, FileText, User, Phone,
-  Hash, DollarSign, Package, Check, RefreshCw, ChevronLeft, ChevronRight, Lock
+  Truck, Clock, CheckCircle2, Search, RotateCcw, Edit3,
+  ShieldCheck, AlertCircle, FileText, RefreshCw, Lock, Laptop, Cpu
 } from 'lucide-react';
-import { apiBaoHanh } from '../../api';
+import { apiBaoHanh, apiLinhKien } from '../../api';
 import { useToast } from '../../contexts/notification/NguCanhThongBao';
 import { useAuth } from '../../contexts/NguCanhXacThuc';
 import ModalChiTietDonHang from '../KiemTraBaoHanh/ModalChiTietDonHang';
@@ -24,10 +23,22 @@ export default function TrangDonShip() {
 
   // Active Tab: 'PENDING' (Chờ giao) | 'DELIVERED' (Đã hoàn thành)
   const [activeTab, setActiveTab] = useState('PENDING');
+  // Bộ lọc loại đơn ship: 'ALL' | 'MACHINE' | 'PART'
+  const [orderTypeFilter, setOrderTypeFilter] = useState('ALL');
 
   // Dữ liệu danh sách đơn & Thống kê
   const [orders, setOrders] = useState([]);
-  const [summary, setSummary] = useState({ total: 0, pending: 0, delivered: 0 });
+  const [summary, setSummary] = useState({
+    total: 0,
+    pending: 0,
+    delivered: 0,
+    machineTotal: 0,
+    machinePending: 0,
+    machineDelivered: 0,
+    partTotal: 0,
+    partPending: 0,
+    partDelivered: 0
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
@@ -61,15 +72,18 @@ export default function TrangDonShip() {
   const [restoreAccessories, setRestoreAccessories] = useState(true);
   const [restoreUpgradeParts, setRestoreUpgradeParts] = useState(true);
   const [returnSalePrice, setReturnSalePrice] = useState('');
+  const [forfeitDeposit, setForfeitDeposit] = useState(false);
+  const [retainedDepositAmount, setRetainedDepositAmount] = useState('');
   const [isSubmittingReturn, setIsSubmittingReturn] = useState(false);
 
-  // Tải danh sách đơn ship
+  // Tải danh sách đơn ship (Tập trung Máy móc & Linh kiện)
   const fetchOrders = useCallback(async () => {
     setIsLoading(true);
     try {
       const statusParam = activeTab === 'PENDING' ? 'pending' : 'delivered';
       const res = await apiBaoHanh.getShippingOrders({
         status: statusParam,
+        orderType: orderTypeFilter,
         keyword: debouncedSearchTerm.trim() || undefined
       });
       const data = res.data?.data || res.data || {};
@@ -78,6 +92,12 @@ export default function TrangDonShip() {
         total: Number(data.total) || 0,
         pending: Number(data.pending) || 0,
         delivered: Number(data.delivered) || 0,
+        machineTotal: Number(data.machineTotal) || 0,
+        machinePending: Number(data.machinePending) || 0,
+        machineDelivered: Number(data.machineDelivered) || 0,
+        partTotal: Number(data.partTotal) || 0,
+        partPending: Number(data.partPending) || 0,
+        partDelivered: Number(data.partDelivered) || 0,
       });
     } catch (err) {
       showToast(err.userMessage || err.message || 'Lỗi khi tải danh sách đơn ship', 'danger');
@@ -85,7 +105,7 @@ export default function TrangDonShip() {
     } finally {
       setIsLoading(false);
     }
-  }, [activeTab, debouncedSearchTerm, showToast]);
+  }, [activeTab, orderTypeFilter, debouncedSearchTerm, showToast]);
 
   useEffect(() => {
     fetchOrders();
@@ -119,12 +139,25 @@ export default function TrangDonShip() {
     e?.preventDefault();
     if (!confirmingOrder || !confirmDeliveryDate) return;
 
+    const saleDateStr = confirmingOrder.saleDate ? String(confirmingOrder.saleDate).slice(0, 10) : '';
+    if (saleDateStr && confirmDeliveryDate < saleDateStr) {
+      showToast(`Ngày khách nhận hàng không được nhỏ hơn ngày bán (${saleDateStr})`, 'danger');
+      return;
+    }
+
     setIsSubmittingDelivery(true);
     try {
-      await apiBaoHanh.confirmDelivery(confirmingOrder.cycleId, {
-        deliveryDate: confirmDeliveryDate
-      });
-      showToast(`Đã xác nhận khách nhận máy ${confirmingOrder.serialKey}! Bảo hành đã được kích hoạt.`, 'success');
+      if (confirmingOrder.orderType === 'PART') {
+        await apiLinhKien.confirmDelivery(confirmingOrder.partOrderId || confirmingOrder.id, {
+          deliveryDate: confirmDeliveryDate
+        });
+        showToast(`Đã xác nhận khách nhận đơn linh kiện ${confirmingOrder.orderCode}! Bảo hành đã được kích hoạt.`, 'success');
+      } else {
+        await apiBaoHanh.confirmDelivery(confirmingOrder.cycleId, {
+          deliveryDate: confirmDeliveryDate
+        });
+        showToast(`Đã xác nhận khách nhận máy ${confirmingOrder.serialKey}! Bảo hành đã được kích hoạt.`, 'success');
+      }
       setConfirmingOrder(null);
       if (selectedOrder && selectedOrder.cycleId === confirmingOrder.cycleId) {
         setSelectedOrder(null);
@@ -146,6 +179,8 @@ export default function TrangDonShip() {
     setRestoreCharger(true);
     setRestoreAccessories(true);
     setRestoreUpgradeParts(true);
+    setForfeitDeposit(false);
+    setRetainedDepositAmount(Number(order.depositAmount) > 0 ? String(Number(order.depositAmount)) : '');
 
     // Tự động xác định giá gốc niêm yết của máy (ưu tiên grossRevenue lúc xuất bán, fallback defaultSalePrice)
     const origPrice = Number(order.grossRevenue) > 0
@@ -158,18 +193,36 @@ export default function TrangDonShip() {
     e?.preventDefault();
     if (!returningOrder) return;
 
+    const maxDeposit = Number(returningOrder.depositAmount) || 0;
+    const parsedRetained = forfeitDeposit ? (Number(parseCurrency(retainedDepositAmount)) || 0) : 0;
+    if (forfeitDeposit && parsedRetained > maxDeposit) {
+      showToast('Số tiền giữ cọc không được vượt quá tiền đặt cọc của đơn hàng', 'danger');
+      return;
+    }
+
     setIsSubmittingReturn(true);
     try {
-      const parsedPrice = parseCurrency(returnSalePrice);
-      await apiBaoHanh.returnShippingOrder(returningOrder.cycleId, {
-        reason: returnReason,
-        returnState,
-        restoreCharger,
-        restoreAccessories,
-        restoreUpgradeParts,
-        salePrice: parsedPrice > 0 ? parsedPrice : null
-      });
-      showToast(`Đã hoàn đơn hàng ${returningOrder.cycleId}! Máy đã được nhập lại kho với giá gốc niêm yết.`, 'success');
+      if (returningOrder.orderType === 'PART') {
+        await apiLinhKien.returnOrder(returningOrder.partOrderId || returningOrder.id, {
+          reason: returnReason,
+          forfeitDeposit,
+          retainedDepositAmount: parsedRetained
+        });
+        showToast(`Đã hoàn đơn linh kiện ${returningOrder.orderCode} và cộng lại tồn kho thành công!`, 'success');
+      } else {
+        const parsedPrice = parseCurrency(returnSalePrice);
+        await apiBaoHanh.returnShippingOrder(returningOrder.cycleId, {
+          reason: returnReason,
+          returnState,
+          restoreCharger,
+          restoreAccessories,
+          restoreUpgradeParts,
+          salePrice: parsedPrice > 0 ? parsedPrice : null,
+          forfeitDeposit,
+          retainedDepositAmount: parsedRetained
+        });
+        showToast(`Đã hoàn đơn hàng ${returningOrder.orderCode || returningOrder.cycleId}! Máy đã được nhập lại kho với giá gốc niêm yết.`, 'success');
+      }
       setReturningOrder(null);
       if (selectedOrder && selectedOrder.cycleId === returningOrder.cycleId) {
         setSelectedOrder(null);
@@ -382,7 +435,33 @@ export default function TrangDonShip() {
             </div>
 
           </div>
-          <div className="pt-3 mt-3 border-top">
+          <div className="pt-3 mt-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div className="d-flex flex-wrap align-items-center gap-2">
+              <span className="text-secondary small fw-semibold me-1">Phân loại đơn:</span>
+              <button
+                type="button"
+                className={`btn btn-sm rounded-pill px-3 py-1 fw-semibold ${orderTypeFilter === 'ALL' ? 'btn-primary text-white shadow-sm' : 'btn-light border text-secondary'}`}
+                onClick={() => setOrderTypeFilter('ALL')}
+              >
+                Tất cả ({activeTab === 'PENDING' ? summary.machinePending + summary.partPending : summary.machineDelivered + summary.partDelivered})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm rounded-pill px-3 py-1 fw-semibold d-inline-flex align-items-center gap-1 ${orderTypeFilter === 'MACHINE' ? 'btn-primary text-white shadow-sm' : 'btn-light border text-secondary'}`}
+                onClick={() => setOrderTypeFilter('MACHINE')}
+              >
+                <Laptop size={13} />
+                Máy móc ({activeTab === 'PENDING' ? summary.machinePending : summary.machineDelivered})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm rounded-pill px-3 py-1 fw-semibold d-inline-flex align-items-center gap-1 ${orderTypeFilter === 'PART' ? 'btn-success text-white shadow-sm' : 'btn-light border text-secondary'}`}
+                onClick={() => setOrderTypeFilter('PART')}
+              >
+                <Cpu size={13} />
+                Linh kiện ({activeTab === 'PENDING' ? summary.partPending : summary.partDelivered})
+              </button>
+            </div>
             <BoLocNgayVaSapXep
               fromDate={fromDate}
               onFromDateChange={setFromDate}
@@ -448,22 +527,33 @@ export default function TrangDonShip() {
                             {absoluteIndex}
                           </td>
 
-                          {/* Máy & Cấu hình */}
+                          {/* Sản phẩm & Cấu hình */}
                           <td className="py-3">
-                            <div className="fw-bold text-dark">{order.sourceModelText || 'Không rõ dòng máy'}</div>
+                            <div className="d-flex align-items-center gap-1.5 flex-wrap mb-1">
+                              {order.orderType === 'PART' ? (
+                                <span className="badge bg-success bg-opacity-10 text-success border border-success-subtle d-inline-flex align-items-center gap-1">
+                                  <Cpu size={11} /> Linh kiện
+                                </span>
+                              ) : (
+                                <span className="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle d-inline-flex align-items-center gap-1">
+                                  <Laptop size={11} /> Máy móc
+                                </span>
+                              )}
+                              {(order.orderCode || order.sourceReference) && (
+                                <span className="badge bg-light text-secondary border font-monospace">
+                                  #{order.orderCode || order.sourceReference}
+                                </span>
+                              )}
+                            </div>
+                            <div className="fw-bold text-dark">{order.sourceModelText || 'Không rõ sản phẩm'}</div>
                             {order.configInfo && (
                               <div className="small text-muted line-clamp-2 mt-1" title={order.configInfo}>
                                 {order.configInfo}
                               </div>
                             )}
-                            {(order.orderCode || order.sourceReference) && (
-                              <span className="badge bg-light text-secondary border font-monospace mt-1">
-                                #{order.orderCode || order.sourceReference}
-                              </span>
-                            )}
                           </td>
 
-                          {/* Số Serial */}
+                          {/* Số Serial / SKU */}
                           <td className="py-3">
                             <span className="font-monospace fw-semibold bg-light px-2 py-1 rounded border text-dark">
                               {order.serialKey}
@@ -479,7 +569,12 @@ export default function TrangDonShip() {
                                 🚚 {order.shippingCarrier || 'Vận chuyển'} {order.trackingCode ? `[${order.trackingCode}]` : ''}
                               </div>
                             )}
-                            {order.codAmount > 0 && (
+                            {Number(order.depositAmount) > 0 && (
+                              <div className="small text-success fw-semibold" style={{ fontSize: '11px' }}>
+                                Đã cọc: {formatCurrency(order.depositAmount)}đ
+                              </div>
+                            )}
+                            {Number(order.codAmount) > 0 && (
                               <div className="small text-danger fw-semibold" style={{ fontSize: '11px' }}>
                                 COD: {formatCurrency(order.codAmount)}đ
                               </div>
@@ -585,7 +680,7 @@ export default function TrangDonShip() {
                 <PhanTrang
                   page={currentPage}
                   totalPages={totalPages}
-                  totalItems={orders.length}
+                  totalItems={filteredOrders.length}
                   itemsPerPage={pageSize}
                   onPageChange={setCurrentPage}
                   onPageSizeChange={(newSize) => {
@@ -653,6 +748,10 @@ export default function TrangDonShip() {
           setRestoreUpgradeParts={setRestoreUpgradeParts}
           returnSalePrice={returnSalePrice}
           setReturnSalePrice={setReturnSalePrice}
+          forfeitDeposit={forfeitDeposit}
+          setForfeitDeposit={setForfeitDeposit}
+          retainedDepositAmount={retainedDepositAmount}
+          setRetainedDepositAmount={setRetainedDepositAmount}
           isSubmitting={isSubmittingReturn}
           title="Xác Nhận Hoàn Hàng / Giao Thất Bại"
           alertText="Thao tác này sẽ hủy giao đơn hàng, chuyển trạng thái chu kỳ sang CUSTOMER_RETURN và tự động đưa máy trở lại kho hoạt động."

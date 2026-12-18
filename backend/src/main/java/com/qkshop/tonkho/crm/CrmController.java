@@ -118,13 +118,14 @@ public class CrmController {
             @RequestParam(defaultValue = "") String keyword,
             @RequestParam(defaultValue = "") String filterType,
             @RequestParam(defaultValue = "lastOrderAt") String sortBy,
-            @RequestParam(defaultValue = "desc") String direction) {
-        org.springframework.core.io.ByteArrayResource resource =
-                queryService.generateCustomersExcel(keyword, filterType, sortBy, direction);
-        return ResponseEntity.ok()
-                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=Danh_Sach_Khach_Hang_CRM.xlsx")
-                .contentType(org.springframework.http.MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
-                .body(resource);
+            @RequestParam(defaultValue = "desc") String direction,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate from,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate to,
+            @RequestParam(defaultValue = "LAST") String dateField,
+            @RequestParam(required = false) String columns) {
+        return com.qkshop.tonkho.core.export.ExcelExportHelper.toResponse(
+                queryService.generateCustomersExcel(keyword, filterType, sortBy, direction, from, to, dateField, columns),
+                "Danh_Sach_Khach_Hang_CRM");
     }
 
     @GetMapping("/expired-warranty/summary")
@@ -158,13 +159,14 @@ public class CrmController {
             @RequestParam(defaultValue = "") String keyword,
             @RequestParam(defaultValue = "") String brand,
             @RequestParam(defaultValue = "") String range,
-            @RequestParam(defaultValue = "") String repairFilter) {
-        org.springframework.core.io.ByteArrayResource resource =
-                queryService.generateExpiredWarrantyExcel(keyword, brand, range, repairFilter);
-        return ResponseEntity.ok()
-                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=May_Moc_Het_Han_Bao_Hanh_QKShop.xlsx")
-                .contentType(org.springframework.http.MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
-                .body(resource);
+            @RequestParam(defaultValue = "") String repairFilter,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate from,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate to,
+            @RequestParam(defaultValue = "SALE") String dateField,
+            @RequestParam(required = false) String columns) {
+        return com.qkshop.tonkho.core.export.ExcelExportHelper.toResponse(
+                queryService.generateExpiredWarrantyExcel(keyword, brand, range, repairFilter, from, to, dateField, columns),
+                "May_Het_Han_Bao_Hanh");
     }
 
     @PostMapping("/rebuild")

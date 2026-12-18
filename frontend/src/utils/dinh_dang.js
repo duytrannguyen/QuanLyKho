@@ -203,6 +203,12 @@ export const getItemExpiryStatus = (expiryDate, periodText = '', orderStatus = '
   if (normalizedStatus === 'CANCELLED') {
     return { text: 'Đã hủy phiếu', badge: 'bg-secondary-subtle text-secondary border', icon: AlertCircle };
   }
+  if (normalizedStatus === 'RETURNED') {
+    return { text: 'Đã hoàn trả (Hủy BH)', badge: 'bg-danger-subtle text-danger border border-danger-subtle', icon: AlertCircle };
+  }
+  if (normalizedStatus === 'PENDING_SHIPPING' && !expiryDate && !isNoWarranty) {
+    return { text: 'Chờ giao (Chưa tính BH)', badge: 'bg-warning-subtle text-warning-emphasis border border-warning-subtle', icon: Clock };
+  }
   if (normalizedStatus && normalizedStatus !== 'COMPLETED' && !expiryDate && !isNoWarranty && periodText) {
     return { text: 'Chờ hoàn tất (chưa tính BH)', badge: 'bg-warning-subtle text-warning-emphasis border border-warning-subtle', icon: Clock };
   }
@@ -216,9 +222,9 @@ export const getItemExpiryStatus = (expiryDate, periodText = '', orderStatus = '
   const diffDays = Math.ceil((end.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
 
   if (diffDays < 0) {
-    return { text: `Hết hạn (${Math.abs(diffDays)} ngày trước)`, badge: 'bg-danger bg-opacity-10 text-danger border border-danger-subtle', icon: AlertCircle };
+    return { isExpired: true, text: `Hết hạn (${Math.abs(diffDays)} ngày trước)`, badge: 'bg-danger bg-opacity-10 text-danger border border-danger-subtle', icon: AlertCircle };
   }
-  return { text: `Còn hạn (${diffDays} ngày)`, badge: 'bg-success bg-opacity-10 text-success border border-success-subtle', icon: ShieldCheck };
+  return { isExpired: false, text: `Còn hạn (${diffDays} ngày)`, badge: 'bg-success bg-opacity-10 text-success border border-success-subtle', icon: ShieldCheck };
 };
 
 /**

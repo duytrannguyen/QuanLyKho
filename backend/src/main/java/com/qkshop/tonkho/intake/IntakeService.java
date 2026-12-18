@@ -289,7 +289,9 @@ public class IntakeService {
                                 accessoryOrderRepo.save(ao);
                                 if (ao.getItems() != null) {
                                     for (com.qkshop.tonkho.accessory.AccessoryOrderItem item : ao.getItems()) {
-                                        if (item.getSku() != null && item.getQuantity() != null && item.getQuantity() > 0) {
+                                        boolean isExternal = item.getAccessoryId() == null
+                                                || com.qkshop.tonkho.accessory.AccessoryService.EXTERNAL_ACCESSORY_SKU.equalsIgnoreCase(item.getSku());
+                                        if (!isExternal && item.getSku() != null && item.getQuantity() != null && item.getQuantity() > 0) {
                                             accessoryRepo.findBySku(item.getSku()).ifPresent(acc -> {
                                                 acc.setQuantity(acc.getQuantity() + item.getQuantity());
                                                 accessoryRepo.save(acc);

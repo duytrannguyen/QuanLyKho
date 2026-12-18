@@ -71,7 +71,6 @@ export function useLogicBanHang() {
   const [tempGiftBundle, setTempGiftBundle] = useState([]);
   const [modalSearchTerm, setModalSearchTerm] = useState('');
   const [isSavingGift, setIsSavingGift] = useState(false);
-  const [defaultGiftDeduction, setDefaultGiftDeduction] = useState(0);
   const defaultGiftBundleRef = useRef([]);
 
   // State: Nâng cấp linh kiện từ kho (RAM, SSD) & Thu hồi linh kiện swap
@@ -137,7 +136,7 @@ export function useLogicBanHang() {
   const machinePriceNum = Number(parseCurrency(formData.finalPrice)) || 0;
   const discountNum = Number(parseCurrency(formData.discount)) || 0;
   const grandTotal =
-    Math.max(0, machinePriceNum - discountNum - (Number(defaultGiftDeduction) || 0)) +
+    Math.max(0, machinePriceNum - discountNum) +
     totalPaidAccAmount +
     totalUpgradeAmount;
 
@@ -198,7 +197,6 @@ export function useLogicBanHang() {
       isFromDefaultBundle: true
     }));
     setSelectedAccessories([...newGifts, ...currentCustom]);
-    setDefaultGiftDeduction(0);
   };
 
   useEffect(() => {
@@ -259,7 +257,6 @@ export function useLogicBanHang() {
       setSelectedCharger(null);
       setChargerSearchTerm('');
       setShowChargerDropdown(false);
-      setDefaultGiftDeduction(0);
 
       if (defaultGiftBundleRef.current && defaultGiftBundleRef.current.length > 0) {
         applyDefaultGiftBundle(defaultGiftBundleRef.current);
@@ -272,26 +269,28 @@ export function useLogicBanHang() {
 
   const handleSelectAccessory = (acc) => {
     if (acc.quantity <= 0) return;
-    const existing = selectedAccessories.find(sa => sa.sku === acc.sku && !sa.isFromDefaultBundle);
+    const existing = selectedAccessories.find(sa => !sa.isCustom && sa.sku === acc.sku && !sa.isFromDefaultBundle);
     if (existing) {
       if (existing.quantity + 1 > acc.quantity) {
         return showToast(`Số lượng không được vượt quá tồn kho (${acc.quantity})`, 'warning');
       }
       setSelectedAccessories(
         selectedAccessories.map(sa =>
-          sa.sku === acc.sku && !sa.isFromDefaultBundle ? { ...sa, quantity: sa.quantity + 1 } : sa
+          !sa.isCustom && sa.sku === acc.sku && !sa.isFromDefaultBundle ? { ...sa, quantity: sa.quantity + 1 } : sa
         )
       );
     } else {
       setSelectedAccessories([
         ...selectedAccessories,
         {
+          cartKey: acc.sku,
           sku: acc.sku,
           name: acc.name,
           quantity: 1,
           price: acc.price || 0,
           isGift: false,
-          isFromDefaultBundle: false
+          isFromDefaultBundle: false,
+          isCustom: false
         }
       ]);
     }
@@ -299,18 +298,42 @@ export function useLogicBanHang() {
     setShowAccDropdown(false);
   };
 
-  const handleUpdateAccessory = (sku, key, value) => {
+  const handleAddCustomAccessory = (rawName = '') => {
+    const cleanName = String(rawName || '').trim();
+    const customKey = `CUSTOM-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setSelectedAccessories(prev => [
+      ...prev,
+      {
+        cartKey: customKey,
+        sku: 'NGOAI-KHO',
+        name: cleanName,
+        quantity: 1,
+        price: 0,
+        isGift: false,
+        isFromDefaultBundle: false,
+        isCustom: true
+      }
+    ]);
+    setAccSearchTerm('');
+    setShowAccDropdown(false);
+  };
+
+  const handleUpdateAccessory = (itemKey, key, value) => {
     setSelectedAccessories(prev =>
       prev
         .map(item => {
-          if (item.sku === sku && !item.isFromDefaultBundle) {
+          const currentKey = item.cartKey || item.sku;
+          if (currentKey === itemKey && !item.isFromDefaultBundle) {
             if (key === 'toggleType') return { ...item, isGift: !item.isGift };
+            if (key === 'name') return { ...item, name: value };
             if (key === 'qty') {
-              const maxQty = availableAccessories.find(a => a.sku === sku)?.quantity || 999;
               const newQty = item.quantity + value;
-              if (newQty > maxQty) {
-                showToast(`Số lượng không được vượt quá tồn kho (${maxQty})`, 'warning');
-                return item;
+              if (!item.isCustom) {
+                const maxQty = availableAccessories.find(a => a.sku === item.sku)?.quantity || 999;
+                if (newQty > maxQty) {
+                  showToast(`Số lượng không được vượt quá tồn kho (${maxQty})`, 'warning');
+                  return item;
+                }
               }
               return newQty > 0 ? { ...item, quantity: newQty } : null;
             }
@@ -324,21 +347,17 @@ export function useLogicBanHang() {
 
   const handleRemoveDefaultGift = (sku) => {
     const itemToRemove = selectedAccessories.find(item => item.sku === sku && item.isFromDefaultBundle);
-    if (itemToRemove) {
-      const refund = (Number(itemToRemove.price) || 0) * (Number(itemToRemove.quantity) || 1);
-      if (refund > 0) {
-        setDefaultGiftDeduction(prev => prev + refund);
-        showToast(
-          `Đã bớt quà "${itemToRemove.name}": Trừ ${formatCurrency(refund)}đ vào tiền máy`,
-          'info'
-        );
-      }
-    }
     setSelectedAccessories(prev => prev.filter(item => !(item.sku === sku && item.isFromDefaultBundle)));
+    if (itemToRemove) {
+      showToast(
+        `Đã bỏ quà "${itemToRemove.name}" khỏi đơn (giá máy giữ nguyên, tự điều chỉnh giảm giá nếu cần)`,
+        'info'
+      );
+    }
   };
 
-  const handleRemoveAccessory = (sku) => {
-    setSelectedAccessories(prev => prev.filter(item => !(item.sku === sku && !item.isFromDefaultBundle)));
+  const handleRemoveAccessory = (itemKey) => {
+    setSelectedAccessories(prev => prev.filter(item => !((item.cartKey || item.sku) === itemKey && !item.isFromDefaultBundle)));
   };
 
   // Handlers: Sạc kèm theo máy (0đ - BH theo máy)
@@ -479,7 +498,6 @@ export function useLogicBanHang() {
     setSelectedCharger(null);
     setChargerSearchTerm('');
     setShowChargerDropdown(false);
-    setDefaultGiftDeduction(0);
     setMatchedCrmCustomer(null);
     setFormData({
       saleDate: getTodayDateString(),
@@ -534,11 +552,39 @@ export function useLogicBanHang() {
       return;
     }
 
+    const depositNum = formData.isShipping ? (Number(parseCurrency(formData.depositAmount)) || 0) : 0;
+    const codNum = formData.isShipping ? Math.max(0, grandTotal - depositNum) : 0;
+
+    if (formData.isShipping) {
+      if (!formData.shippingAddress || !formData.shippingAddress.trim()) {
+        showToast('Vui lòng nhập địa chỉ nhận hàng cho đơn gửi ship', 'danger');
+        return;
+      }
+      if (depositNum < 0 || depositNum > grandTotal) {
+        showToast('Tiền đặt cọc không hợp lệ hoặc vượt quá tổng thanh toán của đơn hàng', 'danger');
+        return;
+      }
+      if (formData.isDelivered) {
+        const delivStr = (formData.deliveryDate || getTodayDateString()).slice(0, 10);
+        const saleStr = (formData.saleDate || getTodayDateString()).slice(0, 10);
+        if (delivStr < saleStr) {
+          showToast('Ngày khách nhận hàng không được nhỏ hơn ngày xuất bán', 'danger');
+          return;
+        }
+      }
+    }
+
     if (!selectedCharger && chargerSearchTerm.trim()) {
       showToast(
         'Bạn đang gõ tên sạc kèm theo máy nhưng chưa chọn. Vui lòng chọn trong danh sách, bấm "Dùng sạc ngoài kho", hoặc xóa ô tìm kiếm sạc.',
         'warning'
       );
+      return;
+    }
+
+    const emptyCustomAcc = selectedAccessories.find(sa => sa.isCustom && !(sa.name || '').trim());
+    if (emptyCustomAcc) {
+      showToast('Vui lòng nhập đầy đủ tên cho phụ kiện ngoài kho', 'danger');
       return;
     }
 
@@ -569,8 +615,9 @@ export function useLogicBanHang() {
       const requestId = crypto.randomUUID ? crypto.randomUUID() : Date.now().toString();
 
       const finalAccessories = selectedAccessories.map(sa => ({
-        sku: sa.sku,
-        name: sa.name,
+        sku: sa.isCustom ? 'NGOAI-KHO' : sa.sku,
+        isCustom: !!sa.isCustom,
+        name: (sa.name || '').trim(),
         quantity: sa.quantity,
         isGift: sa.isGift !== false,
         price: sa.isGift ? 0 : (Number(sa.price) || 0)
@@ -678,11 +725,13 @@ export function useLogicBanHang() {
         String(formData.isStudent).toLowerCase().includes('sinh viên');
 
       const prodFullName = scannedMachine.sourceModelText || scannedMachine.modelName || '';
+      const effectiveRam = (formData.saleRam || scannedMachine.ram || '').trim();
+      const effectiveSsd = (formData.saleSsd || scannedMachine.ssd || '').trim();
       const prodSummary = [
-        scannedMachine.cpu,
-        scannedMachine.ram ? 'RAM ' + scannedMachine.ram : '',
-        scannedMachine.ssd ? 'SSD ' + scannedMachine.ssd : '',
-        scannedMachine.gpu,
+        scannedMachine.cpuCode || scannedMachine.cpu,
+        effectiveRam ? (effectiveRam.toUpperCase().startsWith('RAM') ? effectiveRam : 'RAM ' + effectiveRam) : '',
+        effectiveSsd ? (effectiveSsd.toUpperCase().startsWith('SSD') ? effectiveSsd : 'SSD ' + effectiveSsd) : '',
+        scannedMachine.gpuCode || scannedMachine.gpu,
         scannedMachine.screenSize
       ].filter(Boolean).join(' | ');
 
@@ -695,7 +744,7 @@ export function useLogicBanHang() {
           finalPrice: grandTotal,
           salesperson: formData.salesperson,
           saleDate: formData.saleDate,
-          discount: (Number(discountNum) || 0) + (Number(defaultGiftDeduction) || 0),
+          discount: Number(discountNum) || 0,
           saleRam: formData.saleRam,
           saleSsd: formData.saleSsd,
           upgradeNote: generatedUpgradeNote,
@@ -710,11 +759,11 @@ export function useLogicBanHang() {
               ? formData.deliveryDate || getTodayDateString()
               : null
             : formData.saleDate?.slice(0, 10) || null,
-          shippingCarrier: formData.isShipping ? (formData.shippingCarrier || null) : null,
-          trackingCode: formData.isShipping ? (formData.trackingCode || null) : null,
-          shippingAddress: formData.isShipping ? (formData.shippingAddress || null) : null,
-          depositAmount: 0,
-          codAmount: 0,
+          shippingCarrier: formData.isShipping ? (formData.shippingCarrier?.trim() || null) : null,
+          trackingCode: formData.isShipping ? (formData.trackingCode?.trim() || null) : null,
+          shippingAddress: formData.isShipping ? (formData.shippingAddress?.trim() || null) : null,
+          depositAmount: depositNum,
+          codAmount: codNum,
           warrantyPeriod: effectiveWarrantyPeriod,
           warrantyExpiry: calculatedWarrantyExpiry,
           saleNote: formData.saleNote,
@@ -748,18 +797,18 @@ export function useLogicBanHang() {
         salesperson: formData.salesperson,
         saleDate: formData.saleDate,
         finalPrice: grandTotal,
-        discount: (Number(discountNum) || 0) + (Number(defaultGiftDeduction) || 0),
+        discount: Number(discountNum) || 0,
         grossRevenue: negotiatedGross,
         warrantyPeriod: effectiveWarrantyPeriod,
         warrantyExpiry: calculatedWarrantyExpiry,
         isShipping: formData.isShipping,
         isDelivered: formData.isShipping ? formData.isDelivered : true,
         deliveryDate: formData.isShipping ? formData.deliveryDate : null,
-        shippingCarrier: formData.isShipping ? formData.shippingCarrier : null,
-        trackingCode: formData.isShipping ? formData.trackingCode : null,
-        shippingAddress: formData.isShipping ? formData.shippingAddress : null,
-        depositAmount: 0,
-        codAmount: 0,
+        shippingCarrier: formData.isShipping ? (formData.shippingCarrier?.trim() || null) : null,
+        trackingCode: formData.isShipping ? (formData.trackingCode?.trim() || null) : null,
+        shippingAddress: formData.isShipping ? (formData.shippingAddress?.trim() || null) : null,
+        depositAmount: depositNum,
+        codAmount: codNum,
         upgradeNote: generatedUpgradeNote,
         chargerName: selectedCharger ? selectedCharger.name : null,
         chargerSku: selectedCharger && !selectedCharger.isCustom ? selectedCharger.sku : null,
@@ -846,6 +895,7 @@ export function useLogicBanHang() {
     handleFormChange,
     applyDefaultGiftBundle,
     handleSelectAccessory,
+    handleAddCustomAccessory,
     handleUpdateAccessory,
     handleRemoveDefaultGift,
     handleRemoveAccessory,

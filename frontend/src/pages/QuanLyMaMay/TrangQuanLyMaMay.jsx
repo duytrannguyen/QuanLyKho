@@ -7,6 +7,22 @@ import { useAuth } from '../../contexts/NguCanhXacThuc';
 import { useToast } from '../../contexts/notification/NguCanhThongBao';
 
 import { formatCycleState, formatIntakeType, formatCloseType } from '../../constants/trangThai';
+import ModalTuyChonXuatExcel from '../../components/common/ModalTuyChonXuatExcel';
+import { COT_LICH_SU_MA_MAY } from '../../constants/cotXuatExcel';
+import { taiFileBlob, taoTenFileExcel } from '../../utils/taiFile';
+
+const TRANG_THAI_XUAT = [
+  { value: '', label: 'Toàn bộ (trong kho + đã đóng)' },
+  { value: 'ACTIVE_ONLY', label: 'Đang trong kho (tất cả)' },
+  { value: 'READY', label: 'Sẵn sàng bán' },
+  { value: 'NEEDS_INSPECTION', label: 'Chờ kiểm tra' },
+  { value: 'CLOSED_ONLY', label: 'Đã đóng (tất cả)' },
+  { value: 'SALE', label: 'Đã bán' },
+  { value: 'OTHER', label: 'Xuất khác' },
+  { value: 'CUSTOMER_RETURN', label: 'Khách đổi trả' },
+  { value: 'CANCEL', label: 'Đã hủy' },
+  { value: 'TRANSFER', label: 'Chuyển kho' },
+];
 
 export default function TrangQuanLyMaMay() {
   const { hasPermission, requirePermission } = useAuth();
@@ -25,6 +41,22 @@ export default function TrangQuanLyMaMay() {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(15);
   const [filterOptions, setFilterOptions] = useState({ brands: [] });
+  const [showExport, setShowExport] = useState(false);
+
+  const handleExportExcel = async ({ columns, filters, from, to, dateField }) => {
+    const res = await apiMayMoc.exportHistoryExcel({
+      query: debouncedQuery || undefined,
+      brand: filters.brand || undefined,
+      status: filters.status || undefined,
+      from,
+      to,
+      dateField,
+      columns: columns || undefined,
+      fileName: 'Quan_Ly_Ma_May',
+    });
+    taiFileBlob(res, taoTenFileExcel('Quan_Ly_Ma_May'));
+    showToast('Đã xuất toàn bộ danh sách mã máy ra Excel!', 'success');
+  };
 
   // Modal hoàn tác / nhập lại kho máy xuất khác
   const canReopen = hasPermission('MACHINE_EXPORT_OTHER') || hasPermission('ADMIN');
@@ -194,34 +226,7 @@ export default function TrangQuanLyMaMay() {
           title={canExport ? 'Xuất danh sách mã máy ra file CSV/Excel' : 'Cần quyền: Xuất dữ liệu báo cáo ra file Excel (EXPORT_DATA)'}
           onClick={() => {
             if (!requirePermission('EXPORT_DATA', showToast, 'Xuất danh sách mã máy ra file Excel')) return;
-            if (!results || results.length === 0) {
-              showToast('Không có dữ liệu mã máy để xuất', 'warning');
-              return;
-            }
-            const headers = ['STT', 'Serial', 'Tên máy / Model', 'Cấu hình', 'Giá bán', 'Loại nhập', 'Trạng thái', 'Số ngày lưu kho', 'Ngày chờ KT/sửa', 'Tuổi tồn bán hàng'];
-            const rows = results.map((r, i) => [
-              i + 1,
-              r.serialKey || '',
-              getMachineName(r).replace(/,/g, ' '),
-              (r.configDisplayName || r.productSummary || '').replace(/,/g, ' '),
-              r.salePriceSnapshot || r.grossRevenue || '',
-              r.intakeType ? formatIntakeType(r.intakeType) : '',
-              r.closeType ? formatCloseType(r.closeType) : (r.state ? formatCycleState(r.state) : ''),
-              r.storageDays ?? '',
-              r.pausedDays ?? 0,
-              r.sellableDays ?? r.storageDays ?? ''
-            ]);
-            const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(row => row.join(','))].join('\n');
-            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.setAttribute('download', `Quan_Ly_Ma_May_${tab}_${new Date().toISOString().slice(0, 10)}.csv`);
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            URL.revokeObjectURL(url);
-            showToast('Đã tải xuống file danh sách mã máy!', 'success');
+            setShowExport(true);
           }}
         >
           {canExport ? <Download size={18} /> : <Lock size={16} />}
@@ -527,6 +532,32 @@ export default function TrangQuanLyMaMay() {
         </div>
       )}
 
+      <ModalTuyChonXuatExcel
+        isOpen={showExport}
+        onClose={() => setShowExport(false)}
+        title="Xuất Excel danh sách mã máy"
+        storageKey="quanLyMaMay"
+        columns={COT_LICH_SU_MA_MAY}
+        filters={[
+          {
+            name: 'brand',
+            label: 'Hãng',
+            options: [{ value: '', label: 'Tất cả hãng' }, ...filterOptions.brands.map((b) => ({ value: b, label: b }))],
+          },
+          { name: 'status', label: 'Trạng thái', options: TRANG_THAI_XUAT },
+        ]}
+        initialFilters={{
+          brand: brand === 'Tất cả' ? '' : brand,
+          status: status === 'Tất cả' ? (tab === 'ACTIVE' ? 'ACTIVE_ONLY' : 'CLOSED_ONLY') : status,
+        }}
+        dateConfig={{
+          fields: tab === 'ACTIVE'
+            ? [{ value: 'INTAKE', label: 'Ngày nhập' }, { value: 'CLOSED', label: 'Ngày xuất / đóng' }]
+            : [{ value: 'CLOSED', label: 'Ngày xuất / đóng' }, { value: 'INTAKE', label: 'Ngày nhập' }],
+        }}
+        note={debouncedQuery ? `Áp dụng từ khóa tìm kiếm hiện tại: "${debouncedQuery}"` : undefined}
+        onExport={handleExportExcel}
+      />
     </div>
   );
 }

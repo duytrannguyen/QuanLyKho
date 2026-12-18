@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ShoppingBag, PackagePlus, CheckCircle, RotateCcw, User, Phone, Tag, Trash2, ShieldCheck, Printer, Search, Calendar, FileText, Minus, Plus, CreditCard, Info } from 'lucide-react';
+import { ShoppingBag, PackagePlus, CheckCircle, RotateCcw, User, Phone, Tag, Trash2, ShieldCheck, Printer, Search, Calendar, FileText, Minus, Plus, CreditCard, Info, PlusCircle } from 'lucide-react';
 import { useToast } from '../../contexts/notification/NguCanhThongBao';
 import { apiPhuKien } from '../../api';
 import { formatCurrency, parseCurrency, formatDate, getTodayDateString, normalizePhoneInput, isValidVietnamPhone, taoThongTinKhachVangLai } from '../../utils/dinh_dang';
@@ -43,7 +43,13 @@ export default function TrangBanPhuKien() {
 
   const handleSale = async () => {
     if (selectedAccessories.length === 0) {
-      showToast('Vui lòng chọn ít nhất 1 phụ kiện để bán', 'danger');
+      showToast('Vui lòng chọn hoặc nhập ít nhất 1 phụ kiện để bán', 'danger');
+      return;
+    }
+
+    const emptyCustomItem = selectedAccessories.find(item => item.isCustom && !(item.name || '').trim());
+    if (emptyCustomItem) {
+      showToast('Vui lòng nhập đầy đủ tên cho phụ kiện ngoài kho', 'danger');
       return;
     }
     
@@ -58,7 +64,7 @@ export default function TrangBanPhuKien() {
       return;
     }
     
-    const isConfirmed = await confirm(`Xác nhận xuất bán ${selectedAccessories.length} mã phụ kiện?`);
+    const isConfirmed = await confirm(`Xác nhận xuất bán ${selectedAccessories.length} sản phẩm phụ kiện?`);
     if (!isConfirmed) return;
 
     setIsLoading(true);
@@ -91,8 +97,9 @@ export default function TrangBanPhuKien() {
           }
           
           return {
-            sku: item.sku,
-            name: item.name,
+            sku: item.isCustom ? 'NGOAI-KHO' : item.sku,
+            isCustom: !!item.isCustom,
+            name: (item.name || '').trim(),
             quantity: item.quantity,
             price: item.price,
             warrantyMonths: calculatedMonths,
@@ -128,11 +135,74 @@ export default function TrangBanPhuKien() {
     setShowAccDropdown(false);
   };
 
-  const updateItemField = (sku, field, value) => {
-    setSelectedAccessories(selectedAccessories.map(item => 
-      item.sku === sku ? { ...item, [field]: value } : item
+  const updateItemField = (cartKey, field, value) => {
+    setSelectedAccessories(prev => prev.map(item =>
+      item.cartKey === cartKey ? { ...item, [field]: value } : item
     ));
   };
+
+  const handleAddStockAccessory = (acc) => {
+    if (!acc || acc.quantity <= 0) return;
+    const existing = selectedAccessories.find(sa => !sa.isCustom && sa.sku === acc.sku);
+    if (existing) {
+      if (existing.quantity + 1 > acc.quantity) {
+        showToast(`Số lượng không được vượt quá tồn kho (${acc.quantity})`, 'warning');
+        return;
+      }
+      updateItemField(existing.cartKey, 'quantity', existing.quantity + 1);
+    } else {
+      setSelectedAccessories(prev => [...prev, {
+        cartKey: acc.sku,
+        sku: acc.sku,
+        name: acc.name,
+        quantity: 1,
+        maxQuantity: acc.quantity,
+        isCustom: false,
+        price: acc.price || 0,
+        warrantyMonths: acc.defaultWarrantyMonths || 0,
+        warrantyValue: acc.defaultWarrantyMonths || 0,
+        warrantyUnit: 'THANG',
+        serialNumber: '',
+        note: ''
+      }]);
+    }
+    setAccSearchTerm('');
+    setShowAccDropdown(false);
+  };
+
+  const handleAddCustomAccessory = (rawName = '') => {
+    const cleanName = String(rawName || '').trim();
+    const customKey = `CUSTOM-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setSelectedAccessories(prev => [...prev, {
+      cartKey: customKey,
+      sku: 'NGOAI-KHO',
+      name: cleanName,
+      quantity: 1,
+      maxQuantity: null,
+      isCustom: true,
+      price: 0,
+      warrantyMonths: 0,
+      warrantyValue: 0,
+      warrantyUnit: 'THANG',
+      serialNumber: '',
+      note: ''
+    }]);
+    setAccSearchTerm('');
+    setShowAccDropdown(false);
+  };
+
+  const handleIncreaseQty = (sa) => {
+    if (!sa.isCustom && sa.maxQuantity != null && sa.quantity + 1 > sa.maxQuantity) {
+      showToast(`Số lượng không được vượt quá tồn kho (${sa.maxQuantity})`, 'warning');
+      return;
+    }
+    updateItemField(sa.cartKey, 'quantity', sa.quantity + 1);
+  };
+
+  const matchedStockAccessories = availableAccessories.filter(a =>
+    a.name.toLowerCase().includes(accSearchTerm.toLowerCase()) ||
+    a.sku.toLowerCase().includes(accSearchTerm.toLowerCase())
+  );
 
   return (
     <div className="container-fluid py-4 bg-light min-vh-100 d-flex flex-column gap-4">
@@ -166,84 +236,101 @@ export default function TrangBanPhuKien() {
           <div className="alert alert-info border-info-subtle bg-info-subtle text-info-emphasis rounded-3 p-3 mb-4 d-flex align-items-center shadow-sm">
             <Info size={22} className="me-3 flex-shrink-0 text-info" />
             <span className="small fw-medium">
-              Mỗi phụ kiện có thể thiết lập mức giá và thời hạn bảo hành riêng biệt. Dữ liệu sẽ tự động đồng bộ vào cổng tra cứu bảo hành cho khách hàng.
+              Tìm phụ kiện có sẵn trong kho hoặc bấm <strong>+ Thêm ngoài kho</strong> để tự nhập phụ kiện chưa có trong kho vào hóa đơn (không cần nhập kho trước, không trừ tồn kho). Mọi món đều đồng bộ bảo hành &amp; doanh thu.
             </span>
           </div>
 
-          {/* Ô Tìm Kiếm */}
-          <div className="position-relative mb-4 mx-auto" style={{ maxWidth: '800px' }}>
-            <div className="input-group input-group-lg shadow-sm rounded-3">
-              <span className="input-group-text bg-white border-end-0 text-muted px-3">
-                <Search size={22} />
-              </span>
-              <input
-                type="text"
-                className="form-control border-start-0 ps-0 fs-6 bg-white"
-                placeholder="Quét mã vạch hoặc nhập tên phụ kiện (VD: Chuột không dây, Cáp sạc...)"
-                value={accSearchTerm}
-                onChange={e => {
-                  setAccSearchTerm(e.target.value);
-                  setShowAccDropdown(true);
-                }}
-                onFocus={() => setShowAccDropdown(true)}
-                onBlur={() => setTimeout(() => setShowAccDropdown(false), 200)}
-              />
+          {/* Ô Tìm Kiếm + Nút Thêm ngoài kho */}
+          <div className="position-relative mb-4 mx-auto" style={{ maxWidth: '860px' }}>
+            <div className="d-flex flex-column flex-sm-row gap-2">
+              <div className="input-group input-group-lg shadow-sm rounded-3 flex-grow-1">
+                <span className="input-group-text bg-white border-end-0 text-muted px-3">
+                  <Search size={22} />
+                </span>
+                <input
+                  type="text"
+                  className="form-control border-start-0 ps-0 fs-6 bg-white"
+                  placeholder="Quét mã vạch, tìm trong kho hoặc gõ tên phụ kiện ngoài kho..."
+                  value={accSearchTerm}
+                  onChange={e => {
+                    setAccSearchTerm(e.target.value);
+                    setShowAccDropdown(true);
+                  }}
+                  onFocus={() => setShowAccDropdown(true)}
+                  onBlur={() => setTimeout(() => setShowAccDropdown(false), 200)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && accSearchTerm.trim()) {
+                      e.preventDefault();
+                      if (matchedStockAccessories.length === 1 && matchedStockAccessories[0].quantity > 0) {
+                        handleAddStockAccessory(matchedStockAccessories[0]);
+                      } else if (matchedStockAccessories.length === 0) {
+                        handleAddCustomAccessory(accSearchTerm);
+                      }
+                    }
+                  }}
+                />
+              </div>
+
+              <button
+                type="button"
+                className="btn btn-warning bg-warning-subtle text-warning-emphasis border border-warning-subtle fw-semibold px-3 py-2 rounded-3 shadow-sm d-inline-flex align-items-center justify-content-center gap-2 flex-shrink-0"
+                onClick={() => handleAddCustomAccessory(accSearchTerm)}
+                title="Tự nhập phụ kiện ngoài kho vào hóa đơn mà không cần nhập kho"
+              >
+                <PlusCircle size={20} />
+                <span>Thêm ngoài kho</span>
+              </button>
             </div>
 
             {/* Dropdown tìm kiếm */}
-            {showAccDropdown && accSearchTerm && (
+            {showAccDropdown && accSearchTerm.trim() && (
               <ul className="dropdown-menu show w-100 position-absolute shadow-lg border-0 mt-2 rounded-3 p-2" style={{ top: '100%', left: 0, maxHeight: '350px', overflowY: 'auto', zIndex: 1050 }}>
-                {availableAccessories.filter(a => a.name.toLowerCase().includes(accSearchTerm.toLowerCase()) || a.sku.toLowerCase().includes(accSearchTerm.toLowerCase())).length > 0 ? (
-                  availableAccessories.filter(a => a.name.toLowerCase().includes(accSearchTerm.toLowerCase()) || a.sku.toLowerCase().includes(accSearchTerm.toLowerCase())).map(acc => (
-                    <li key={acc.sku} className="mb-1">
-                      <button
-                        type="button"
-                        className="dropdown-item rounded-2 d-flex justify-content-between align-items-center p-3"
-                        disabled={acc.quantity <= 0}
-                        style={{ whiteSpace: 'normal' }}
-                        onClick={() => {
-                          if (acc.quantity <= 0) return;
-                          const existing = selectedAccessories.find(sa => sa.sku === acc.sku);
-                          if (existing) {
-                            if (existing.quantity + 1 > acc.quantity) {
-                              showToast(`Số lượng không được vượt quá tồn kho (${acc.quantity})`, 'warning');
-                              return;
-                            }
-                            updateItemField(acc.sku, 'quantity', existing.quantity + 1);
-                          } else {
-                            setSelectedAccessories([...selectedAccessories, {
-                              sku: acc.sku,
-                              name: acc.name,
-                              quantity: 1,
-                              price: acc.price || 0,
-                              warrantyMonths: acc.defaultWarrantyMonths || 0,
-                              warrantyValue: acc.defaultWarrantyMonths || 0,
-                              warrantyUnit: 'THANG',
-                              serialNumber: '',
-                              note: ''
-                            }]);
-                          }
-                          setAccSearchTerm('');
-                          setShowAccDropdown(false);
-                        }}
-                      >
-                        <div className="d-flex flex-column text-start pe-3">
-                          <span className={`fw-bold ${acc.quantity <= 0 ? 'text-muted' : 'text-dark'}`}>{acc.name}</span>
-                          <div className="text-secondary small mt-1 d-flex flex-wrap gap-2">
-                            <span>Mã: <strong className="text-dark">{acc.sku}</strong></span>
-                            <span>• Tồn: <span className={acc.quantity > 0 ? 'text-success fw-bold' : 'text-danger fw-bold'}>{acc.quantity}</span></span>
-                          </div>
+                {matchedStockAccessories.map(acc => (
+                  <li key={acc.sku} className="mb-1">
+                    <button
+                      type="button"
+                      className="dropdown-item rounded-2 d-flex justify-content-between align-items-center p-3"
+                      disabled={acc.quantity <= 0}
+                      style={{ whiteSpace: 'normal' }}
+                      onMouseDown={e => e.preventDefault()}
+                      onClick={() => handleAddStockAccessory(acc)}
+                    >
+                      <div className="d-flex flex-column text-start pe-3">
+                        <span className={`fw-bold ${acc.quantity <= 0 ? 'text-muted' : 'text-dark'}`}>{acc.name}</span>
+                        <div className="text-secondary small mt-1 d-flex flex-wrap gap-2">
+                          <span>Mã: <strong className="text-dark">{acc.sku}</strong></span>
+                          <span>• Tồn: <span className={acc.quantity > 0 ? 'text-success fw-bold' : 'text-danger fw-bold'}>{acc.quantity}</span></span>
                         </div>
-                        <div className="text-end ms-auto flex-shrink-0">
-                          {acc.price ? <div className="text-primary fw-bold fs-6">{formatCurrency(acc.price)}đ</div> : null}
-                          {acc.quantity <= 0 && <span className="badge bg-danger mt-1">Hết hàng</span>}
-                        </div>
-                      </button>
-                    </li>
-                  ))
-                ) : (
-                  <li><div className="p-4 text-center text-muted">Không tìm thấy phụ kiện nào phù hợp.</div></li>
-                )}
+                      </div>
+                      <div className="text-end ms-auto flex-shrink-0">
+                        {acc.price ? <div className="text-primary fw-bold fs-6">{formatCurrency(acc.price)}đ</div> : null}
+                        {acc.quantity <= 0 && <span className="badge bg-danger mt-1">Hết hàng</span>}
+                      </div>
+                    </button>
+                  </li>
+                ))}
+
+                <li className={matchedStockAccessories.length > 0 ? 'border-top mt-1 pt-1' : ''}>
+                  <button
+                    type="button"
+                    className="dropdown-item rounded-2 d-flex justify-content-between align-items-center p-3 bg-warning bg-opacity-10 text-dark"
+                    style={{ whiteSpace: 'normal' }}
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={() => handleAddCustomAccessory(accSearchTerm)}
+                  >
+                    <div className="d-flex flex-column text-start pe-3">
+                      <span className="fw-bold text-primary">
+                        + Thêm phụ kiện ngoài kho: "{accSearchTerm.trim()}"
+                      </span>
+                      <small className="text-muted mt-1">
+                        Không có trong kho — nhập thẳng vào hóa đơn (không trừ tồn kho)
+                      </small>
+                    </div>
+                    <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1 flex-shrink-0">
+                      Ngoài kho
+                    </span>
+                  </button>
+                </li>
               </ul>
             )}
           </div>
@@ -254,27 +341,66 @@ export default function TrangBanPhuKien() {
               <table className="table table-hover align-middle mb-0">
                 <thead className="table-light text-secondary small text-uppercase fw-semibold">
                   <tr>
-                    <th className="ps-3 py-3" style={{ width: '32%' }}>Sản phẩm</th>
-                    <th className="py-3 text-center" style={{ width: '16%' }}>Số lượng</th>
-                    <th className="py-3 text-end" style={{ width: '16%' }}>Đơn giá (đ)</th>
-                    <th className="py-3 text-center" style={{ width: '19%' }}>Bảo hành</th>
+                    <th className="py-3 text-center" style={{ width: '5%' }}>STT</th>
+                    <th className="ps-2 py-3" style={{ width: '30%' }}>Sản phẩm</th>
+                    <th className="py-3 text-center" style={{ width: '15%' }}>Số lượng</th>
+                    <th className="py-3 text-end" style={{ width: '15%' }}>Đơn giá (đ)</th>
+                    <th className="py-3 text-center" style={{ width: '18%' }}>Bảo hành</th>
                     <th className="py-3 text-end pe-3" style={{ width: '14%' }}>Thành tiền</th>
                     <th className="py-3 text-center" style={{ width: '3%' }}></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {selectedAccessories.map((sa) => (
-                    <tr key={sa.sku}>
-                      <td className="ps-4">
-                        <div className="fw-bold text-dark lh-base text-wrap">{sa.name}</div>
-                        <small className="text-muted">{sa.sku}</small>
+                  {selectedAccessories.map((sa, idx) => (
+                    <tr key={sa.cartKey} className={sa.isCustom ? 'bg-warning bg-opacity-10' : ''}>
+                      <td className="text-center fw-semibold text-secondary">
+                        {idx + 1}
+                      </td>
+                      <td className="ps-2">
+                        {sa.isCustom ? (
+                          <div className="d-flex flex-column gap-1">
+                            <input
+                              type="text"
+                              className="form-control form-control-sm fw-bold bg-white"
+                              placeholder="Nhập tên phụ kiện ngoài kho..."
+                              value={sa.name}
+                              autoFocus={!sa.name}
+                              onChange={e => updateItemField(sa.cartKey, 'name', e.target.value)}
+                            />
+                            <div>
+                              <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style={{ fontSize: '11px' }}>
+                                Ngoài kho • Không trừ tồn
+                              </span>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="fw-bold text-dark lh-base text-wrap">{sa.name}</div>
+                            <small className="text-muted">
+                              {sa.sku}
+                              {sa.maxQuantity != null && <span className="ms-2 text-success">• Tồn: {sa.maxQuantity}</span>}
+                            </small>
+                          </>
+                        )}
                       </td>
                       
                       <td className="text-center">
                         <div className="input-group input-group-sm mx-auto shadow-sm" style={{ maxWidth: '105px', minWidth: '96px' }}>
-                          <button className="btn btn-light border px-2 text-secondary hover-primary" onClick={() => sa.quantity > 1 ? updateItemField(sa.sku, 'quantity', sa.quantity - 1) : setSelectedAccessories(selectedAccessories.filter(item => item.sku !== sa.sku))}><Minus size={14}/></button>
+                          <button
+                            type="button"
+                            className="btn btn-light border px-2 text-secondary hover-primary"
+                            onClick={() => sa.quantity > 1 ? updateItemField(sa.cartKey, 'quantity', sa.quantity - 1) : setSelectedAccessories(prev => prev.filter(item => item.cartKey !== sa.cartKey))}
+                          >
+                            <Minus size={14}/>
+                          </button>
                           <input type="text" className="form-control text-center fw-bold px-1 bg-white" value={sa.quantity} readOnly />
-                          <button className="btn btn-light border px-2 text-secondary hover-primary" onClick={() => updateItemField(sa.sku, 'quantity', sa.quantity + 1)}><Plus size={14}/></button>
+                          <button
+                            type="button"
+                            className="btn btn-light border px-2 text-secondary hover-primary"
+                            onClick={() => handleIncreaseQty(sa)}
+                          >
+                            <Plus size={14}/>
+                          </button>
                         </div>
                       </td>
 
@@ -287,7 +413,7 @@ export default function TrangBanPhuKien() {
                             value={formatCurrency(sa.price)}
                             onChange={e => {
                               const rawValue = e.target.value.replace(/\D/g, '');
-                              updateItemField(sa.sku, 'price', rawValue ? parseInt(rawValue, 10) : 0);
+                              updateItemField(sa.cartKey, 'price', rawValue ? parseInt(rawValue, 10) : 0);
                             }}
                           />
                         </div>
@@ -307,8 +433,8 @@ export default function TrangBanPhuKien() {
                               if (unit === 'NAM') calcMonths = num * 12;
                               else if (unit === 'NGAY') calcMonths = Math.ceil(num / 30);
                               
-                              setSelectedAccessories(selectedAccessories.map(item => 
-                                item.sku === sa.sku ? { ...item, warrantyValue: num, warrantyMonths: calcMonths } : item
+                              setSelectedAccessories(prev => prev.map(item => 
+                                item.cartKey === sa.cartKey ? { ...item, warrantyValue: num, warrantyMonths: calcMonths } : item
                               ));
                             }}
                           />
@@ -323,8 +449,8 @@ export default function TrangBanPhuKien() {
                               if (newUnit === 'NAM') calcMonths = num * 12;
                               else if (newUnit === 'NGAY') calcMonths = Math.ceil(num / 30);
 
-                              setSelectedAccessories(selectedAccessories.map(item => 
-                                item.sku === sa.sku ? { ...item, warrantyUnit: newUnit, warrantyMonths: calcMonths } : item
+                              setSelectedAccessories(prev => prev.map(item => 
+                                item.cartKey === sa.cartKey ? { ...item, warrantyUnit: newUnit, warrantyMonths: calcMonths } : item
                               ));
                             }}
                           >
@@ -341,9 +467,10 @@ export default function TrangBanPhuKien() {
 
                       <td className="text-center">
                         <button 
+                          type="button"
                           className="btn btn-sm btn-link text-danger p-2 opacity-75 hover-opacity-100 rounded-circle bg-danger bg-opacity-10"
                           title="Xóa sản phẩm"
-                          onClick={() => setSelectedAccessories(selectedAccessories.filter(item => item.sku !== sa.sku))}
+                          onClick={() => setSelectedAccessories(prev => prev.filter(item => item.cartKey !== sa.cartKey))}
                         >
                           <Trash2 size={16} />
                         </button>
@@ -359,7 +486,7 @@ export default function TrangBanPhuKien() {
                 <ShoppingBag size={40} className="text-secondary opacity-50" />
               </div>
               <h5 className="text-muted fw-bold">Giỏ hàng trống</h5>
-              <p className="text-muted small mb-0">Hãy tìm kiếm phụ kiện phía trên để thêm vào đơn hàng</p>
+              <p className="text-muted small mb-0">Tìm kiếm phụ kiện trong kho hoặc bấm <strong>Thêm ngoài kho</strong> phía trên để đưa vào đơn hàng</p>
             </div>
           )}
         </div>
@@ -554,8 +681,15 @@ export default function TrangBanPhuKien() {
                       {completedOrder.items?.map((it, idx) => (
                         <tr key={idx}>
                           <td className="ps-3 py-3">
-                            <strong className="text-dark">{it.accessoryName}</strong> 
-                            <br/><small className="text-muted">{it.sku}</small>
+                            <strong className="text-dark">{it.accessoryName}</strong>
+                            <br/>
+                            {it.accessoryId == null || it.sku === 'NGOAI-KHO' ? (
+                              <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style={{ fontSize: '11px' }}>
+                                Ngoài kho
+                              </span>
+                            ) : (
+                              <small className="text-muted">{it.sku}</small>
+                            )}
                           </td>
                           <td className="text-center fw-medium">{it.quantity}</td>
                           <td className="text-center">
@@ -590,7 +724,7 @@ export default function TrangBanPhuKien() {
                     const rowsHtml = (completedOrder.items || []).map((it, idx) => `
                       <tr>
                         <td style="text-align:center">${idx + 1}</td>
-                        <td><strong>${it.accessoryName || ''}</strong><br/><small>${it.sku || ''}</small></td>
+                        <td><strong>${it.accessoryName || ''}</strong><br/><small>${(it.accessoryId == null || it.sku === 'NGOAI-KHO') ? 'Ngoài kho' : (it.sku || '')}</small></td>
                         <td style="text-align:center">${it.quantity || 1}</td>
                         <td style="text-align:center">${it.warrantyPeriod || (it.warrantyMonths > 0 ? it.warrantyMonths + ' Tháng' : 'Không BH')}</td>
                         <td style="text-align:center">${it.warrantyExpiry || '---'}</td>

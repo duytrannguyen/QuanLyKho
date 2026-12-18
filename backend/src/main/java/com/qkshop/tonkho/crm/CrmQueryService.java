@@ -24,7 +24,7 @@ import java.util.*;
 public class CrmQueryService {
 
     private static final Set<String> SORTABLE = Set.of("lastOrderAt", "totalOrders", "totalSpent", "fullName", "firstOrderAt");
-    private static final Set<String> CATEGORIES = Set.of("MACHINE", "ACCESSORY", "REPAIR");
+    private static final Set<String> CATEGORIES = Set.of("MACHINE", "ACCESSORY", "PART", "REPAIR");
     private static final int MAX_PAGE_SIZE = 100;
     private static final int MAX_EXPORT_SIZE = 10000;
 
@@ -36,6 +36,7 @@ public class CrmQueryService {
     private final com.qkshop.tonkho.inventory.ActiveInventoryRepository activeInventoryRepo;
     private final com.qkshop.tonkho.inventory.ClosedCycleRepository closedCycleRepo;
     private final com.qkshop.tonkho.accessory.AccessoryOrderRepository accessoryOrderRepo;
+    private final com.qkshop.tonkho.part.PartOrderRepository partOrderRepo;
     private final com.qkshop.tonkho.repair.RepairOrderRepository repairOrderRepo;
     private final com.qkshop.tonkho.salesreport.OrderDataSyncService orderDataSyncService;
 
@@ -57,14 +58,18 @@ public class CrmQueryService {
         PageRequest pageable = PageRequest.of(Math.max(page, 0), clampSize(size, maxLimit),
                 Sort.by(dir, sortProp).and(Sort.by(Sort.Direction.DESC, "id")));
 
-        LocalDate expiringBefore = LocalDate.now().plusDays(30);
+        LocalDate today = LocalDate.now();
+        LocalDate expiringBefore = today.plusDays(30);
         LocalDateTime sixMonthsAgo = LocalDateTime.now().minusMonths(6);
         LocalDateTime twelveMonthsAgo = LocalDateTime.now().minusMonths(12);
         LocalDateTime sevenDaysAgo = LocalDateTime.now().minusDays(7);
         LocalDateTime fourteenDaysAgo = LocalDateTime.now().minusDays(14);
 
         Page<CrmCustomer> result = customerRepo.searchWithFilter(
-                kw, ft, expiringBefore, sixMonthsAgo, twelveMonthsAgo, sevenDaysAgo, pageable);
+                kw, ft, expiringBefore,
+                sixMonthsAgo, twelveMonthsAgo, sevenDaysAgo,
+                today.minusMonths(6), today.minusMonths(12), today.minusDays(7),
+                pageable);
 
         List<Long> customerIds = result.getContent().stream().map(CrmCustomer::getId).toList();
         Map<Long, List<SalesOrder>> orderMap = Collections.emptyMap();
@@ -327,30 +332,32 @@ public class CrmQueryService {
             }
         }
 
-        // 2. Kiểm tra có đơn ĐẾN HẠN CHĂM SÓC (CARE_DUE) không
+        // 2. Kiểm tra có đơn ĐẾN HẠN CHĂM SÓC (CARE_DUE) không (bỏ qua đơn đang ship chưa giao & đơn đang sửa chưa xong)
         for (SalesOrder o : evalOrders) {
             if (isOrderCancelledOrReturned(o.getOrderStatus())) continue;
+            if (isOrderPendingOrInProgress(o)) continue;
             if (isMachineRepurchased(o, ctx)) continue;
             boolean isMachine = "MACHINE".equalsIgnoreCase(o.getOrderCategory()) || o.getOrderCategory() == null;
+            LocalDateTime careStart = resolveEffectiveCareStart(o);
 
             if (isMachine) {
                 if (o.getNextCareDate() != null && !o.getNextCareDate().isAfter(today)) {
                     return new CareStatusEvaluation("CARE_DUE", "Đến hạn vệ sinh máy", o.getNextCareDate());
                 }
-                if (o.getNextCareDate() == null && o.getSaleDate() != null
+                if (o.getNextCareDate() == null && careStart != null
                         && !"HOAN_TAT_1_LAN".equalsIgnoreCase(o.getCareStatus())
                         && !"DA_VE_SINH".equalsIgnoreCase(o.getCareStatus())) {
                     boolean isOffice = isOfficeSegment(o.getSegment());
-                    if (isOffice && !o.getSaleDate().isAfter(twelveMonthsAgo)) {
+                    if (isOffice && !careStart.isAfter(twelveMonthsAgo)) {
                         return new CareStatusEvaluation("CARE_DUE", "Đến hạn vệ sinh (12 tháng)", null);
                     }
-                    if (!isOffice && !o.getSaleDate().isAfter(sixMonthsAgo)) {
+                    if (!isOffice && !careStart.isAfter(sixMonthsAgo)) {
                         return new CareStatusEvaluation("CARE_DUE", "Đến hạn vệ sinh (6 tháng)", null);
                     }
                 }
             } else {
-                if (!"HOAN_TAT_1_LAN".equalsIgnoreCase(o.getCareStatus()) && o.getSaleDate() != null) {
-                    if (!o.getSaleDate().isAfter(sevenDaysAgo)) {
+                if (!"HOAN_TAT_1_LAN".equalsIgnoreCase(o.getCareStatus()) && careStart != null) {
+                    if (!careStart.isAfter(sevenDaysAgo)) {
                         return new CareStatusEvaluation("CARE_DUE", "Cần thăm hỏi sau mua (> 7 ngày)", null);
                     }
                 }
@@ -377,7 +384,26 @@ public class CrmQueryService {
     private boolean isOrderCancelledOrReturned(String status) {
         if (status == null) return false;
         String s = status.toLowerCase(Locale.ROOT);
-        return s.contains("hủy") || s.contains("huỷ") || s.contains("trả") || s.contains("cancel");
+        return s.contains("hủy") || s.contains("huỷ") || s.contains("trả") || s.contains("hoàn hàng") || s.contains("cancel");
+    }
+
+    private boolean isOrderPendingOrInProgress(SalesOrder order) {
+        if (order == null) return false;
+        if (Boolean.TRUE.equals(order.getIsShipping()) && !Boolean.TRUE.equals(order.getIsDelivered())) {
+            return true;
+        }
+        String status = order.getOrderStatus();
+        if (status == null) return false;
+        String s = status.toLowerCase(Locale.ROOT);
+        return s.contains("chờ") || s.contains("đang");
+    }
+
+    private LocalDateTime resolveEffectiveCareStart(SalesOrder order) {
+        if (order == null) return null;
+        if (Boolean.TRUE.equals(order.getIsShipping()) && order.getDeliveryDate() != null) {
+            return order.getDeliveryDate().atStartOfDay();
+        }
+        return order.getSaleDate();
     }
 
     @Transactional(readOnly = true)
@@ -466,20 +492,11 @@ public class CrmQueryService {
         List<OrderItem> filteredList;
         if (cat.isEmpty()) {
             filteredList = combinedList;
-        } else if ("MACHINE".equals(cat)) {
-            filteredList = combinedList.stream()
-                    .filter(i -> "MACHINE".equalsIgnoreCase(i.orderCategory()))
-                    .toList();
-        } else if ("ACCESSORY".equals(cat)) {
-            filteredList = combinedList.stream()
-                    .filter(i -> "ACCESSORY".equalsIgnoreCase(i.orderCategory()))
-                    .toList();
-        } else if ("REPAIR".equals(cat)) {
-            filteredList = combinedList.stream()
-                    .filter(i -> "REPAIR".equalsIgnoreCase(i.orderCategory()))
-                    .toList();
         } else {
-            filteredList = combinedList;
+            final String targetCat = cat;
+            filteredList = combinedList.stream()
+                    .filter(i -> targetCat.equalsIgnoreCase(i.orderCategory()))
+                    .toList();
         }
 
         int totalElements = filteredList.size();
@@ -495,10 +512,11 @@ public class CrmQueryService {
     @Transactional(readOnly = true)
     public PageResult<OrderItem> getUnlinkedOrders(int page, int size) {
         Page<SalesOrder> result = orderRepo.findUnlinkedOrders(PageRequest.of(Math.max(page, 0), clampSize(size)));
+        MachineRepurchaseBatchContext batchCtx = buildBatchContext(result.getContent());
         Map<Long, OrderEnrichment> enrichmentMap = buildOrderEnrichments(result.getContent());
         return new PageResult<>(
                 result.getContent().stream()
-                        .map(o -> OrderItem.from(o, null, false, enrichmentMap.get(o.getId())))
+                        .map(o -> OrderItem.from(o, null, isMachineRepurchased(o, batchCtx), enrichmentMap.get(o.getId())))
                         .toList(),
                 result.getTotalElements(), result.getTotalPages(), result.getNumber(), result.getSize());
     }
@@ -530,11 +548,13 @@ public class CrmQueryService {
         if (matchedAcc != null) {
             toEnrich.add(matchedAcc);
         }
+        MachineRepurchaseBatchContext batchCtx = buildBatchContext(toEnrich);
         Map<Long, OrderEnrichment> enrichmentMap = buildOrderEnrichments(toEnrich);
         OrderItem accItem = matchedAcc != null
-                ? OrderItem.from(matchedAcc, null, false, enrichmentMap.get(matchedAcc.getId()))
+                ? OrderItem.from(matchedAcc, null, isMachineRepurchased(matchedAcc, batchCtx), enrichmentMap.get(matchedAcc.getId()))
                 : null;
-        return OrderItem.from(order, accItem, false, enrichmentMap.get(order.getId()));
+        boolean voided = isMachineRepurchased(order, batchCtx);
+        return OrderItem.from(order, accItem, voided, enrichmentMap.get(order.getId()));
     }
 
     private Map<Long, OrderEnrichment> buildOrderEnrichments(List<SalesOrder> orders) {
@@ -544,6 +564,7 @@ public class CrmQueryService {
         Set<String> cycleIds = new LinkedHashSet<>();
         Set<String> machineSourceRefs = new LinkedHashSet<>();
         Set<String> accOrderCodes = new LinkedHashSet<>();
+        Set<String> partOrderCodes = new LinkedHashSet<>();
         Set<String> repairOrderCodes = new LinkedHashSet<>();
 
         for (SalesOrder o : orders) {
@@ -561,6 +582,8 @@ public class CrmQueryService {
                 String cat = o.getOrderCategory() != null ? o.getOrderCategory().trim().toUpperCase(Locale.ROOT) : "MACHINE";
                 if ("ACCESSORY".equals(cat) || txn.startsWith("PK")) {
                     accOrderCodes.add(txn);
+                } else if ("PART".equals(cat) || txn.startsWith("LK")) {
+                    partOrderCodes.add(txn);
                 } else if ("REPAIR".equals(cat) || txn.startsWith("SC")) {
                     repairOrderCodes.add(txn);
                 } else {
@@ -596,6 +619,15 @@ public class CrmQueryService {
             }
         }
 
+        Map<String, com.qkshop.tonkho.part.PartOrder> partByCode = new HashMap<>();
+        if (!partOrderCodes.isEmpty() && partOrderRepo != null) {
+            for (com.qkshop.tonkho.part.PartOrder po : partOrderRepo.findByOrderCodeInWithItems(partOrderCodes)) {
+                if (po.getOrderCode() != null && !po.getOrderCode().isBlank()) {
+                    partByCode.putIfAbsent(po.getOrderCode().trim().toLowerCase(Locale.ROOT), po);
+                }
+            }
+        }
+
         Map<String, RepairOrder> repByCode = new HashMap<>();
         if (!repairOrderCodes.isEmpty()) {
             for (RepairOrder ro : repairOrderRepo.findByOrderCodeInWithItems(repairOrderCodes)) {
@@ -613,32 +645,45 @@ public class CrmQueryService {
             ClosedCycle cc = resolveClosedCycleForOrder(o, ccByCycleId, ccBySourceRef);
             String txnKey = o.getTransactionId() != null ? o.getTransactionId().trim().toLowerCase(Locale.ROOT) : "";
             AccessoryOrder ao = txnKey.isEmpty() ? null : accByCode.get(txnKey);
+            com.qkshop.tonkho.part.PartOrder po = txnKey.isEmpty() ? null : partByCode.get(txnKey);
             RepairOrder ro = txnKey.isEmpty() ? null : repByCode.get(txnKey);
 
-            List<OrderDetailLineItem> detailItems = buildDetailItems(ao, ro);
+            List<OrderDetailLineItem> detailItems = buildDetailItems(ao, po, ro);
             Boolean isShipping = (cc != null && Boolean.TRUE.equals(cc.getIsShipping()))
-                    || (ao != null && Boolean.TRUE.equals(ao.getIsShipping()));
+                    || (ao != null && Boolean.TRUE.equals(ao.getIsShipping()))
+                    || (po != null && Boolean.TRUE.equals(po.getIsShipping()));
             Boolean isDelivered = (cc != null && Boolean.TRUE.equals(cc.getIsDelivered()))
-                    || (ao != null && Boolean.TRUE.equals(ao.getIsDelivered()));
+                    || (ao != null && Boolean.TRUE.equals(ao.getIsDelivered()))
+                    || (po != null && Boolean.TRUE.equals(po.getIsDelivered()));
             LocalDate deliveryDate = cc != null && cc.getDeliveryDate() != null
                     ? cc.getDeliveryDate()
-                    : (ao != null ? ao.getDeliveryDate() : null);
+                    : (po != null && po.getDeliveryDate() != null
+                            ? po.getDeliveryDate()
+                            : (ao != null ? ao.getDeliveryDate() : null));
 
             String fallbackSalesperson = cc != null && cc.getClosedBy() != null && !cc.getClosedBy().isBlank()
                     ? cc.getClosedBy()
                     : (ao != null && ao.getSalesperson() != null && !ao.getSalesperson().isBlank()
                             ? ao.getSalesperson()
-                            : (ro != null ? ro.getTechnicianName() : null));
+                            : (po != null && po.getSalesperson() != null && !po.getSalesperson().isBlank()
+                                    ? po.getSalesperson()
+                                    : (ro != null ? ro.getTechnicianName() : null)));
+
+            String carrier = cc != null ? cc.getShippingCarrier() : (po != null ? po.getShippingCarrier() : null);
+            String tracking = cc != null ? cc.getTrackingCode() : (po != null ? po.getTrackingCode() : null);
+            String address = cc != null ? cc.getShippingAddress() : (po != null ? po.getShippingAddress() : null);
+            java.math.BigDecimal deposit = cc != null ? cc.getDepositAmount() : (po != null ? po.getDepositAmount() : null);
+            java.math.BigDecimal cod = cc != null ? cc.getCodAmount() : (po != null ? po.getCodAmount() : null);
 
             result.put(o.getId(), new OrderEnrichment(
                     isShipping,
                     isDelivered,
                     deliveryDate,
-                    cc != null ? cc.getShippingCarrier() : null,
-                    cc != null ? cc.getTrackingCode() : null,
-                    cc != null ? cc.getShippingAddress() : null,
-                    cc != null ? cc.getDepositAmount() : null,
-                    cc != null ? cc.getCodAmount() : null,
+                    carrier,
+                    tracking,
+                    address,
+                    deposit,
+                    cod,
                     cc != null ? cc.getUpgradeNote() : null,
                     cc != null ? cc.getChargerName() : null,
                     cc != null ? cc.getChargerSku() : null,
@@ -679,7 +724,10 @@ public class CrmQueryService {
         return null;
     }
 
-    private List<OrderDetailLineItem> buildDetailItems(AccessoryOrder ao, RepairOrder ro) {
+    private List<OrderDetailLineItem> buildDetailItems(
+            AccessoryOrder ao,
+            com.qkshop.tonkho.part.PartOrder po,
+            RepairOrder ro) {
         List<OrderDetailLineItem> items = new ArrayList<>();
         if (ao != null && ao.getItems() != null) {
             for (AccessoryOrderItem item : ao.getItems()) {
@@ -693,6 +741,22 @@ public class CrmQueryService {
                         skuOrSerial,
                         item.getQuantity(),
                         item.getPrice(),
+                        item.getWarrantyPeriod(),
+                        item.getWarrantyExpiry(),
+                        item.getNote()));
+            }
+        } else if (po != null && po.getItems() != null) {
+            for (com.qkshop.tonkho.part.PartOrderItem item : po.getItems()) {
+                String sku = item.getSku() != null ? item.getSku().trim() : "";
+                String sn = item.getSerialNumber() != null ? item.getSerialNumber().trim() : "";
+                String skuOrSerial = (!sku.isEmpty() && !sn.isEmpty())
+                        ? (sku + " | SN: " + sn)
+                        : (!sn.isEmpty() ? sn : (sku.isEmpty() ? null : sku));
+                items.add(new OrderDetailLineItem(
+                        item.getPartName(),
+                        skuOrSerial,
+                        item.getQuantity(),
+                        item.getUnitPrice(),
                         item.getWarrantyPeriod(),
                         item.getWarrantyExpiry(),
                         item.getNote()));
@@ -719,21 +783,25 @@ public class CrmQueryService {
             return cached.data();
         }
 
-        LocalDate expiringBefore = LocalDate.now().plusDays(30);
+        LocalDate today = LocalDate.now();
+        LocalDate expiringBefore = today.plusDays(30);
         LocalDateTime sixMonthsAgo = LocalDateTime.now().minusMonths(6);
         LocalDateTime twelveMonthsAgo = LocalDateTime.now().minusMonths(12);
         LocalDateTime sevenDaysAgo = LocalDateTime.now().minusDays(7);
-        LocalDateTime fourteenDaysAgo = LocalDateTime.now().minusDays(14);
+        LocalDate sixMonthsAgoDate = today.minusMonths(6);
+        LocalDate twelveMonthsAgoDate = today.minusMonths(12);
+        LocalDate sevenDaysAgoDate = today.minusDays(7);
 
         long total = customerRepo.count();
         long unlinked = orderRepo.countByCrmCustomerIdIsNull();
         long expiring = customerRepo.countWarrantyExpiring(expiringBefore);
         long expired = customerRepo.countWarrantyExpired();
-        long careDue = customerRepo.countCareDue(sixMonthsAgo, twelveMonthsAgo, sevenDaysAgo);
+        long maintenanceDue = customerRepo.countMaintenanceDue(sixMonthsAgo, twelveMonthsAgo, sixMonthsAgoDate, twelveMonthsAgoDate);
+        long careDue = customerRepo.countCareDue(sixMonthsAgo, twelveMonthsAgo, sevenDaysAgo, sixMonthsAgoDate, twelveMonthsAgoDate, sevenDaysAgoDate);
         long appointments = customerRepo.countAppointments();
-        long completed = customerRepo.countCareCompleted(sixMonthsAgo, twelveMonthsAgo, sevenDaysAgo);
+        long completed = customerRepo.countCareCompleted(sixMonthsAgo, twelveMonthsAgo, sevenDaysAgo, sixMonthsAgoDate, twelveMonthsAgoDate, sevenDaysAgoDate);
 
-        CrmSummary res = new CrmSummary(total, unlinked, expiring, expired, careDue, careDue, appointments, completed);
+        CrmSummary res = new CrmSummary(total, unlinked, expiring, expired, maintenanceDue, careDue, appointments, completed);
         summaryCache = new CachedData<>(res, System.currentTimeMillis() + 15_000);
         return res;
     }
@@ -790,11 +858,23 @@ public class CrmQueryService {
         }
         if (order.getTransactionId() != null && !order.getTransactionId().isBlank()) {
             String txnId = order.getTransactionId().trim();
+            closedCycleRepo.findBySourceReference(txnId).ifPresent(cc -> {
+                cc.setCustomerPhone(phone);
+                if (!name.isEmpty()) cc.setCustomerName(name);
+                closedCycleRepo.save(cc);
+            });
             accessoryOrderRepo.findByOrderCode(txnId).ifPresent(ao -> {
                 ao.setCustomerPhone(phone);
                 if (!name.isEmpty()) ao.setCustomerName(name);
                 accessoryOrderRepo.save(ao);
             });
+            if (partOrderRepo != null) {
+                partOrderRepo.findByOrderCode(txnId).ifPresent(po -> {
+                    po.setCustomerPhone(phone);
+                    if (!name.isEmpty()) po.setCustomerName(name);
+                    partOrderRepo.save(po);
+                });
+            }
             repairOrderRepo.findByOrderCode(txnId).ifPresent(ro -> {
                 ro.setCustomerPhone(phone);
                 if (!name.isEmpty()) ro.setCustomerName(name);
@@ -921,67 +1001,42 @@ public class CrmQueryService {
         return CareNoteItem.from(saved);
     }
 
-    /**
-     * Xuất danh sách khách hàng ra file Excel theo bộ lọc hiện tại (không bị giới hạn ở 100 dòng).
-     * Sử dụng SXSSFWorkbook (Streaming) giữ tối đa 100 dòng trong RAM để tiết kiệm 95% bộ nhớ và CPU.
-     */
+    /** Xuất danh sách khách hàng theo bộ lọc (giữ tương thích chữ ký cũ). */
     @Transactional(readOnly = true)
     public org.springframework.core.io.ByteArrayResource generateCustomersExcel(String keyword, String filterType, String sortBy, String direction) {
-        PageResult<CustomerItem> page = searchCustomersInternal(keyword, filterType, sortBy, direction, 0, MAX_EXPORT_SIZE, MAX_EXPORT_SIZE);
-        List<CustomerItem> list = page.items();
-
-        try (org.apache.poi.xssf.streaming.SXSSFWorkbook workbook = new org.apache.poi.xssf.streaming.SXSSFWorkbook(100);
-             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
-
-            org.apache.poi.ss.usermodel.Sheet sheet = workbook.createSheet("KhachHang_CRM");
-            org.apache.poi.ss.usermodel.Row headerRow = sheet.createRow(0);
-
-            String[] headers = {
-                    "STT", "Số điện thoại", "Họ tên", "Phân loại", "Địa chỉ",
-                    "Email", "Ngày sinh", "Tổng đơn", "Tổng chi tiêu (VNĐ)",
-                    "Đơn đầu tiên", "Đơn gần nhất", "Ghi chú sở thích / nhu cầu"
-            };
-            int[] colWidths = {1800, 4200, 6500, 4800, 8500, 6500, 3800, 3000, 5200, 4800, 4800, 9500};
-
-            org.apache.poi.ss.usermodel.CellStyle headerStyle = workbook.createCellStyle();
-            org.apache.poi.ss.usermodel.Font font = workbook.createFont();
-            font.setBold(true);
-            headerStyle.setFont(font);
-
-            for (int i = 0; i < headers.length; i++) {
-                org.apache.poi.ss.usermodel.Cell cell = headerRow.createCell(i);
-                cell.setCellValue(headers[i]);
-                cell.setCellStyle(headerStyle);
-                sheet.setColumnWidth(i, colWidths[i]);
-            }
-
-            java.time.format.DateTimeFormatter dtf = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-            java.time.format.DateTimeFormatter df = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
-
-            int rowIdx = 1;
-            for (CustomerItem c : list) {
-                org.apache.poi.ss.usermodel.Row row = sheet.createRow(rowIdx++);
-                row.createCell(0).setCellValue(rowIdx - 1);
-                row.createCell(1).setCellValue(c.phone() != null ? c.phone() : "");
-                row.createCell(2).setCellValue(c.fullName() != null ? c.fullName() : "");
-                row.createCell(3).setCellValue(c.customerType() != null ? c.customerType() : "");
-                row.createCell(4).setCellValue(c.address() != null ? c.address() : "");
-                row.createCell(5).setCellValue(c.email() != null ? c.email() : "");
-                row.createCell(6).setCellValue(c.birthDate() != null ? c.birthDate().format(df) : "");
-                row.createCell(7).setCellValue(c.totalOrders());
-                row.createCell(8).setCellValue(c.totalSpent() != null ? c.totalSpent().doubleValue() : 0.0);
-                row.createCell(9).setCellValue(c.firstOrderAt() != null ? c.firstOrderAt().format(dtf) : "");
-                row.createCell(10).setCellValue(c.lastOrderAt() != null ? c.lastOrderAt().format(dtf) : "");
-                row.createCell(11).setCellValue(c.preferenceNote() != null ? c.preferenceNote() : "");
-            }
-
-            workbook.write(out);
-            workbook.dispose();
-            return new org.springframework.core.io.ByteArrayResource(out.toByteArray());
-        } catch (Exception e) {
-            throw new RuntimeException("Lỗi khi xuất danh sách khách hàng ra Excel: " + e.getMessage(), e);
-        }
+        return generateCustomersExcel(keyword, filterType, sortBy, direction, null, null, "LAST", null);
     }
+
+    /**
+     * Xuất TOÀN BỘ khách hàng khớp bộ lọc ra Excel, cho phép chọn cột và lọc theo khoảng ngày.
+     *
+     * @param dateField LAST = theo đơn gần nhất (mặc định), FIRST = theo đơn đầu tiên
+     */
+    @Transactional(readOnly = true)
+    public org.springframework.core.io.ByteArrayResource generateCustomersExcel(String keyword, String filterType, String sortBy, String direction,
+                                                                              LocalDate from, LocalDate to, String dateField, String columns) {
+        com.qkshop.tonkho.core.export.ExcelExportHelper.validateRange(from, to);
+        int limit = com.qkshop.tonkho.core.export.ExcelExportHelper.MAX_ROWS;
+        boolean byFirst = "FIRST".equalsIgnoreCase(dateField);
+        List<CustomerItem> list = searchCustomersInternal(keyword, filterType, sortBy, direction, 0, limit, limit).items().stream()
+                .filter(c -> com.qkshop.tonkho.core.export.ExcelExportHelper.inRange(byFirst ? c.firstOrderAt() : c.lastOrderAt(), from, to))
+                .toList();
+        return com.qkshop.tonkho.core.export.ExcelExportHelper.build("KhachHang_CRM", CUSTOMER_COLUMNS, columns, list);
+    }
+
+    private static final List<com.qkshop.tonkho.core.export.ExcelColumn<CustomerItem>> CUSTOMER_COLUMNS = List.of(
+            com.qkshop.tonkho.core.export.ExcelColumn.text("phone", "Số điện thoại", 16, CustomerItem::phone),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("fullName", "Họ tên", 26, CustomerItem::fullName),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("customerType", "Phân loại", 18, CustomerItem::customerType),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("address", "Địa chỉ", 34, CustomerItem::address),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("email", "Email", 26, CustomerItem::email),
+            com.qkshop.tonkho.core.export.ExcelColumn.date("birthDate", "Ngày sinh", CustomerItem::birthDate),
+            com.qkshop.tonkho.core.export.ExcelColumn.number("totalOrders", "Tổng đơn", CustomerItem::totalOrders),
+            com.qkshop.tonkho.core.export.ExcelColumn.money("totalSpent", "Tổng chi tiêu (VNĐ)", CustomerItem::totalSpent),
+            com.qkshop.tonkho.core.export.ExcelColumn.dateTime("firstOrderAt", "Đơn đầu tiên", CustomerItem::firstOrderAt),
+            com.qkshop.tonkho.core.export.ExcelColumn.dateTime("lastOrderAt", "Đơn gần nhất", CustomerItem::lastOrderAt),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("preferenceNote", "Ghi chú sở thích / nhu cầu", 40, CustomerItem::preferenceNote)
+    );
 
     private record CachedData<T>(T data, long expiresAt) {
         boolean isValid() {
@@ -1261,6 +1316,23 @@ public class CrmQueryService {
     @Transactional(readOnly = true)
     public org.springframework.core.io.ByteArrayResource generateExpiredWarrantyExcel(
             String keyword, String brand, String range, String repairFilter) {
+        return generateExpiredWarrantyExcel(keyword, brand, range, repairFilter, null, null, "SALE", null);
+    }
+
+    /** Dòng dữ liệu xuất Excel máy hết hạn bảo hành (đơn hàng + thống kê sửa chữa). */
+    private record ExpiredWarrantyRow(SalesOrder order, RepairHistoryStats stats, long overdueDays) {
+    }
+
+    /**
+     * Xuất TOÀN BỘ máy hết hạn bảo hành khớp bộ lọc ra Excel, cho phép chọn cột và lọc theo khoảng ngày.
+     *
+     * @param dateField SALE = theo ngày mua (mặc định), EXPIRY = theo ngày hết hạn BH
+     */
+    @Transactional(readOnly = true)
+    public org.springframework.core.io.ByteArrayResource generateExpiredWarrantyExcel(
+            String keyword, String brand, String range, String repairFilter,
+            LocalDate from, LocalDate to, String dateField, String columns) {
+        com.qkshop.tonkho.core.export.ExcelExportHelper.validateRange(from, to);
         String kw = normalizeKeyword(keyword);
         String b = brand == null ? "" : brand.trim();
         String r = range == null ? "" : range.trim().toUpperCase(Locale.ROOT);
@@ -1270,84 +1342,55 @@ public class CrmQueryService {
         LocalDate thirtyDaysAgo = today.minusDays(30);
         LocalDate threeMonthsAgo = today.minusMonths(3);
         LocalDate sixMonthsAgo = today.minusMonths(6);
+        boolean byExpiry = "EXPIRY".equalsIgnoreCase(dateField);
 
-        List<SalesOrder> orders = orderRepo.findAllExpiredWarrantyOrders(kw, b, r, rf, thirtyDaysAgo, threeMonthsAgo, sixMonthsAgo);
+        List<SalesOrder> orders = orderRepo.findAllExpiredWarrantyOrders(kw, b, r, rf, thirtyDaysAgo, threeMonthsAgo, sixMonthsAgo).stream()
+                .filter(s -> com.qkshop.tonkho.core.export.ExcelExportHelper.inRange(
+                        byExpiry ? s.getWarrantyExpiry() : s.getSaleDate(), from, to))
+                .toList();
         RepairHistoryBatchContext repairCtx = buildRepairHistoryBatchContext(orders);
 
-        try (org.apache.poi.xssf.usermodel.XSSFWorkbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
-             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
-
-            org.apache.poi.ss.usermodel.Sheet sheet = workbook.createSheet("May_Het_Han_Bao_Hanh");
-
-            org.apache.poi.ss.usermodel.CellStyle headerStyle = workbook.createCellStyle();
-            org.apache.poi.ss.usermodel.Font font = workbook.createFont();
-            font.setBold(true);
-            font.setColor(org.apache.poi.ss.usermodel.IndexedColors.WHITE.getIndex());
-            headerStyle.setFont(font);
-            headerStyle.setFillForegroundColor(org.apache.poi.ss.usermodel.IndexedColors.DARK_RED.getIndex());
-            headerStyle.setFillPattern(org.apache.poi.ss.usermodel.FillPatternType.SOLID_FOREGROUND);
-            headerStyle.setAlignment(org.apache.poi.ss.usermodel.HorizontalAlignment.CENTER);
-
-            String[] headers = {
-                    "STT", "Mã đơn hàng", "Ngày mua", "Tên khách hàng", "Số điện thoại",
-                    "Tên thiết bị / Laptop", "Hãng", "Số Serial", "Cấu hình", "Hạn BH gốc",
-                    "Ngày hết hạn BH", "Số ngày quá hạn", "Doanh thu (VNĐ)", "Nhân viên bán", "Trạng thái CSKH",
-                    "Số lần sửa chữa", "Lần sửa gần nhất", "Phân loại tiếp nhận gần nhất"
-            };
-
-            org.apache.poi.ss.usermodel.Row headerRow = sheet.createRow(0);
-            for (int i = 0; i < headers.length; i++) {
-                org.apache.poi.ss.usermodel.Cell cell = headerRow.createCell(i);
-                cell.setCellValue(headers[i]);
-                cell.setCellStyle(headerStyle);
-            }
-
-            java.time.format.DateTimeFormatter dtf = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-            java.time.format.DateTimeFormatter df = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
-
-            int rowIdx = 1;
-            for (SalesOrder s : orders) {
-                long days = s.getWarrantyExpiry() != null ? java.time.temporal.ChronoUnit.DAYS.between(s.getWarrantyExpiry(), today) : 0;
-                RepairHistoryStats rStats = resolveRepairStatsForOrder(s, repairCtx);
-                org.apache.poi.ss.usermodel.Row row = sheet.createRow(rowIdx++);
-                row.createCell(0).setCellValue(rowIdx - 1);
-                row.createCell(1).setCellValue(s.getTransactionId() != null ? s.getTransactionId() : "");
-                row.createCell(2).setCellValue(s.getSaleDate() != null ? s.getSaleDate().format(dtf) : "");
-                row.createCell(3).setCellValue(s.getCustomerName() != null ? s.getCustomerName() : "");
-                row.createCell(4).setCellValue(s.getCustomerPhone() != null ? s.getCustomerPhone() : "");
-                row.createCell(5).setCellValue(s.getProductName() != null ? s.getProductName() : "");
-                row.createCell(6).setCellValue(s.getBrand() != null ? s.getBrand() : "");
-                row.createCell(7).setCellValue(s.getSerialKeys() != null ? s.getSerialKeys() : "");
-                row.createCell(8).setCellValue(s.getConfigSummary() != null ? s.getConfigSummary() : "");
-                row.createCell(9).setCellValue(s.getWarrantyPeriod() != null ? s.getWarrantyPeriod() : "");
-                row.createCell(10).setCellValue(s.getWarrantyExpiry() != null ? s.getWarrantyExpiry().format(df) : "");
-                row.createCell(11).setCellValue(Math.max(days, 0));
-                row.createCell(12).setCellValue(s.getNetRevenue() != null ? s.getNetRevenue().doubleValue() : 0.0);
-                row.createCell(13).setCellValue(s.getSalesperson() != null ? s.getSalesperson() : "");
-                row.createCell(14).setCellValue(s.getCareStatus() != null ? s.getCareStatus() : "Chưa chăm sóc");
-                row.createCell(15).setCellValue(rStats.repairCount());
-                row.createCell(16).setCellValue(rStats.lastRepairDate() != null
-                        ? (rStats.lastRepairOrderCode() + " (" + rStats.lastRepairDate().format(df) + ")")
-                        : "");
-                row.createCell(17).setCellValue(rStats.lastIntakeWarrantyType() != null
-                        ? (RepairOrder.WARRANTY_TYPE_IN_WARRANTY.equals(rStats.lastIntakeWarrantyType())
-                            ? "Còn hạn bảo hành"
-                            : (RepairOrder.WARRANTY_TYPE_SERVICE_MACHINE.equals(rStats.lastIntakeWarrantyType())
-                                ? "Máy làm dịch vụ"
-                                : "Hết hạn bảo hành"))
-                        : "");
-            }
-
-            for (int i = 0; i < headers.length; i++) {
-                sheet.autoSizeColumn(i);
-            }
-
-            workbook.write(out);
-            return new org.springframework.core.io.ByteArrayResource(out.toByteArray());
-        } catch (Exception e) {
-            throw new RuntimeException("Lỗi khi xuất danh sách máy hết hạn bảo hành ra Excel: " + e.getMessage(), e);
-        }
+        List<ExpiredWarrantyRow> rows = orders.stream()
+                .map(s -> new ExpiredWarrantyRow(s, resolveRepairStatsForOrder(s, repairCtx),
+                        s.getWarrantyExpiry() != null
+                                ? Math.max(java.time.temporal.ChronoUnit.DAYS.between(s.getWarrantyExpiry(), today), 0)
+                                : 0))
+                .toList();
+        return com.qkshop.tonkho.core.export.ExcelExportHelper.build("May_Het_Han_Bao_Hanh", EXPIRED_WARRANTY_COLUMNS, columns, rows);
     }
+
+    private static String describeIntakeWarrantyType(String type) {
+        if (type == null) return null;
+        if (RepairOrder.WARRANTY_TYPE_IN_WARRANTY.equals(type)) return "Còn hạn bảo hành";
+        if (RepairOrder.WARRANTY_TYPE_SERVICE_MACHINE.equals(type)) return "Máy làm dịch vụ";
+        return "Hết hạn bảo hành";
+    }
+
+    private static final java.time.format.DateTimeFormatter VN_DATE = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+    private static final List<com.qkshop.tonkho.core.export.ExcelColumn<ExpiredWarrantyRow>> EXPIRED_WARRANTY_COLUMNS = List.of(
+            com.qkshop.tonkho.core.export.ExcelColumn.text("transactionId", "Mã đơn hàng", 18, x -> x.order().getTransactionId()),
+            com.qkshop.tonkho.core.export.ExcelColumn.dateTime("saleDate", "Ngày mua", x -> x.order().getSaleDate()),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("customerName", "Tên khách hàng", 24, x -> x.order().getCustomerName()),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("customerPhone", "Số điện thoại", 15, x -> x.order().getCustomerPhone()),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("productName", "Tên thiết bị / Laptop", 34, x -> x.order().getProductName()),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("brand", "Hãng", 12, x -> x.order().getBrand()),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("serialKeys", "Số Serial", 20, x -> x.order().getSerialKeys()),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("configSummary", "Cấu hình", 40, x -> x.order().getConfigSummary()),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("warrantyPeriod", "Hạn BH gốc", 14, x -> x.order().getWarrantyPeriod()),
+            com.qkshop.tonkho.core.export.ExcelColumn.date("warrantyExpiry", "Ngày hết hạn BH", x -> x.order().getWarrantyExpiry()),
+            com.qkshop.tonkho.core.export.ExcelColumn.number("overdueDays", "Số ngày quá hạn", ExpiredWarrantyRow::overdueDays),
+            com.qkshop.tonkho.core.export.ExcelColumn.money("netRevenue", "Doanh thu (VNĐ)", x -> x.order().getNetRevenue()),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("salesperson", "Nhân viên bán", 18, x -> x.order().getSalesperson()),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("careStatus", "Trạng thái CSKH", 18,
+                    x -> x.order().getCareStatus() != null ? x.order().getCareStatus() : "Chưa chăm sóc"),
+            com.qkshop.tonkho.core.export.ExcelColumn.number("repairCount", "Số lần sửa chữa", x -> x.stats().repairCount()),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("lastRepair", "Lần sửa gần nhất", 26, x -> x.stats().lastRepairDate() != null
+                    ? x.stats().lastRepairOrderCode() + " (" + x.stats().lastRepairDate().format(VN_DATE) + ")"
+                    : null),
+            com.qkshop.tonkho.core.export.ExcelColumn.text("lastIntakeWarrantyType", "Phân loại tiếp nhận gần nhất", 24,
+                    x -> describeIntakeWarrantyType(x.stats().lastIntakeWarrantyType()))
+    );
 
     private static String normalizeKeyword(String keyword) {
         if (keyword == null) return "";
